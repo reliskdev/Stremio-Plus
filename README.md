@@ -44,6 +44,7 @@ bin/stremio-plus test discover   # screenshots → tools/ui-test/shots/
 bin/stremio-plus vanilla    # back to stock Stremio
 ```
 
+
 First run in the modded UI: log in to your Stremio account once (it has its own storage origin), and install the
 addon from http://127.0.0.1:7010/configure if it isn't already synced.
 
