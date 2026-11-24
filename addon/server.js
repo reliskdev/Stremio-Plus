@@ -405,6 +405,23 @@ app.get('/api/rt/:imdb/episode/:season/:episode', async (req, res) => {
 });
 
 // ---------- Recommendations home + Genres page (JustWatch, used by the modded UI) ----------
+// ?country=GB runs every JustWatch query of the request in that country (Settings → Mods → Home), US otherwise.
+app.use(['/api/home', '/api/where'], (req, res, next) => jw.withCountry(req.query.country, next));
+
+// GET /api/where/tt123?type=series&name=Severance&country=GB → { country, stream: [{ service, name, kind, icon, url }], rent: [...] }
+app.get('/api/where/:imdb', async (req, res) => {
+  const { imdb } = req.params;
+  if (!/^tt\d+$/.test(imdb)) return res.status(400).json({ error: 'bad id' });
+  try {
+    let name = req.query.name;
+    const type = req.query.type === 'series' ? 'series' : 'movie';
+    if (!name) name = (await getCinemeta(type, imdb))?.name;
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.json(await jw.whereToWatch(imdb, type, name));
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
 app.get('/api/home/options', (req, res) => {
   res.json({
     services: Object.entries(jw.SERVICES).map(([id, s]) => ({ id, name: s.name })),
@@ -548,6 +565,49 @@ app.get('/api/subsync/retimed/:id.srt', (req, res) => {
   res.type('application/x-subrip; charset=utf-8').send(srt);
 });
 
+// ---------- Seek bar previews + skip intro (ffmpeg on caller-supplied URLs, so local callers only) ----------
+const thumbs = require('./lib/media/thumbs');
+const intro = require('./lib/media/intro');
+
+// GET /api/thumb?url=<stream>&t=754&key=<videoKey> → JPEG (320 px wide) of the keyframe near t (10 s grid);
+// 204 when a newer request replaced this one before it ran.
+app.get('/api/thumb', localOnly, async (req, res) => {
+  const url = needUrl(req, res, 'url');
+  const t = Number(req.query.t);
+  if (!url) return;
+  if (!(t >= 0)) return res.status(400).json({ error: '?t= must be seconds' });
+  try {
+    const jpg = await thumbs.thumbnail(url, t, req.query.key);
+    if (!jpg) return res.status(204).end();
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.type('jpeg').send(jpg);
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
+
+// GET /api/intro?url=<stream>&id=tt123:1:2&key=<videoKey> → { intro: { start, end } | null, source, peers }
+// Fingerprints the episode's opening minutes (first call per release takes a while) and matches it against the
+// other episodes of the show played before.
+app.get('/api/intro', localOnly, async (req, res) => {
+  const url = needUrl(req, res, 'url');
+  if (!url) return;
+  if (!intro.parseId(req.query.id)) return res.status(400).json({ error: '?id= must look like tt123:1:2' });
+  try {
+    res.json(await intro.findIntro(url, req.query.id, req.query.key));
+  } catch (e) {
+    res.status(502).json({ error: e.message });
+  }
+});
+
+// ---------- Health of outside sources ----------
+const health = require('./lib/health');
+// GET /api/health[?force=1] → { at, ok, checks: [{ id, name, ok, detail, ms }] }
+app.get('/api/health', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.json(await health.check({ force: req.query.force === '1' }));
+});
+
 // ---------- Configure UI ----------
 app.get('/api/options', (req, res) => {
   res.json({ catalogs: BASE_CATALOGS.map(({ id, type, name, blurb }) => ({ id, type, name, blurb })), services: SERVICES });
@@ -584,6 +644,7 @@ ui.listen(UI_PORT, '127.0.0.1', () => console.log(`   Stremio UI: http://127.0.0
 app.listen(PORT, () => {
   warmImdbEpisodes();
   subsync.prune();
+  thumbs.prune();
   console.log(`🍅 Rotten Tomatoes Picks running`);
   console.log(`   Configure:  http://127.0.0.1:${PORT}/configure`);
   console.log(`   Manifest:   http://127.0.0.1:${PORT}/manifest.json`);

@@ -588,10 +588,21 @@ static void configure(NSWindow *w) {
     [web evaluateJavaScript:kFlagJS completionHandler:nil];
 
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    // Native fullscreen has no traffic lights: tell the page (<html data-mac-fullscreen>) so the nav bar drops the
+    // room it keeps for them. Set on enter/exit and re-sent after reloads via the flag script's own check.
+    __weak WKWebView *fsWeb = web;
+    void (^markFullscreen)(BOOL) = ^(BOOL on) {
+        NSString *js = [NSString stringWithFormat:@"document.documentElement.toggleAttribute('data-mac-fullscreen', %@)", on ? @"true" : @"false"];
+        [fsWeb evaluateJavaScript:js completionHandler:nil];
+    };
+    [nc addObserverForName:NSWindowWillEnterFullScreenNotification object:w queue:nil usingBlock:^(NSNotification *note) { markFullscreen(YES); }];
+    [nc addObserverForName:NSWindowWillExitFullScreenNotification object:w queue:nil usingBlock:^(NSNotification *note) { markFullscreen(NO); }];
+    [nc addObserverForName:NSWindowDidEnterFullScreenNotification object:w queue:nil usingBlock:^(NSNotification *note) { markFullscreen(YES); }];
     for (NSNotificationName n in @[NSWindowDidResizeNotification, NSWindowDidEndLiveResizeNotification,
                                    NSWindowDidExitFullScreenNotification, NSWindowDidBecomeKeyNotification,
                                    NSWindowDidResignKeyNotification, NSWindowDidChangeBackingPropertiesNotification]) {
         [nc addObserverForName:n object:w queue:nil usingBlock:^(NSNotification *note) {
+            if (n != NSWindowDidExitFullScreenNotification) markFullscreen((w.styleMask & NSWindowStyleMaskFullScreen) != 0);
             [state apply];
             dispatch_async(dispatch_get_main_queue(), ^{ [state apply]; });
         }];

@@ -6,7 +6,14 @@ const path = require('path');
 
 const URL = 'https://apis.justwatch.com/graphql';
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
-const COUNTRY = 'US';
+const { AsyncLocalStorage } = require('async_hooks');
+
+// Country for every query in the current request (set with withCountry in server.js), US by default.
+const COUNTRIES = ['US', 'GB', 'CA', 'AU', 'IE', 'NZ', 'DE', 'AT', 'CH', 'FR', 'BE', 'NL', 'ES', 'IT', 'PT', 'SE',
+  'NO', 'DK', 'FI', 'PL', 'BR', 'MX', 'AR', 'IN', 'JP', 'KR', 'ZA'];
+const countryStore = new AsyncLocalStorage();
+const country = () => countryStore.getStore() || 'US';
+const withCountry = (c, fn) => countryStore.run(COUNTRIES.includes(String(c || '').toUpperCase()) ? String(c).toUpperCase() : 'US', fn);
 const TTL = 6 * 60 * 60 * 1000;
 
 // Streaming services (US JustWatch package codes). Peacock/Paramount+ have several tiers; list them all.
@@ -40,13 +47,14 @@ const CONTENT = `content(country: $c, language: "en") {
 
 const cache = new Map();
 async function gql(query, variables) {
-  const key = query + JSON.stringify(variables);
+  const c = country();
+  const key = c + query + JSON.stringify(variables);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < TTL) return hit.data;
   const res = await fetch(URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'User-Agent': UA },
-    body: JSON.stringify({ query, variables: { c: COUNTRY, ...variables } }),
+    body: JSON.stringify({ query, variables: { c, ...variables } }),
   });
   if (!res.ok) throw new Error(`JustWatch ${res.status}`);
   const json = await res.json();
@@ -195,8 +203,11 @@ async function serviceIcons() {
 }
 
 async function serviceList() {
-  const icons = await serviceIcons().catch(() => ({}));
-  return Object.entries(SERVICES).map(([id, s]) => ({ id, name: s.name, icon: icons[id] || null }));
+  const icons = await serviceIcons().catch(() => null);
+  // No icon = JustWatch doesn't list the service in this country (e.g. Hulu outside the US): leave it out.
+  return Object.entries(SERVICES)
+    .filter(([id]) => !icons || icons[id])
+    .map(([id, s]) => ({ id, name: s.name, icon: icons?.[id] || null }));
 }
 
 // One chart (movies or shows) for a service, in rank order.
@@ -241,4 +252,40 @@ async function servicePage(serviceId) {
   };
 }
 
-module.exports = { SERVICES, GENRES, SORTS, weeklyChart, recommendations, browse, serviceList, servicePage };
+// Where a title streams in the current country. → { stream: [...], rent: [...] }, one entry per service, the
+// subscription / free offers first. `service` is our id when it's one of SERVICES (so the UI can put yours first).
+const MONETIZATION_ORDER = { FLATRATE: 0, FREE: 1, ADS: 2, RENT: 3, BUY: 4 };
+async function whereToWatch(imdb, type, name) {
+  const id = await jwIdFor(imdb, type, name);
+  if (!id) return { stream: [], rent: [] };
+  const q = `query($c: Country!, $id: ID!) {
+    node(id: $id) { ... on MovieOrShow { offers(country: $c, platform: WEB) {
+      monetizationType standardWebURL package { shortName clearName icon(profile: S100) }
+    } } }
+  }`;
+  const d = await gql(q, { id });
+  const ours = new Map(Object.entries(SERVICES).flatMap(([sid, s]) => s.packages.map((p) => [p, sid])));
+  const best = new Map();
+  for (const o of d.node?.offers || []) {
+    const rank = MONETIZATION_ORDER[o.monetizationType];
+    if (rank === undefined || !o.package) continue;
+    const prev = best.get(o.package.shortName);
+    if (prev && prev.rank <= rank) continue;
+    best.set(o.package.shortName, {
+      rank,
+      service: ours.get(o.package.shortName) || null,
+      name: o.package.clearName,
+      kind: rank <= 2 ? (o.monetizationType === 'FLATRATE' ? 'subscription' : 'free') : o.monetizationType.toLowerCase(),
+      icon: o.package.icon ? `https://images.justwatch.com${o.package.icon.replace('{format}', 'png')}` : null,
+      url: o.standardWebURL || null,
+    });
+  }
+  // Amazon / Apple "channels" duplicate the service itself; keep them only when the service has no offer of its own.
+  const list = Array.from(best.values()).sort((a, b) => a.rank - b.rank);
+  const names = new Set(list.map((x) => x.name));
+  const out = list.filter((x) => !/ (Amazon|Apple TV) Channel$/.test(x.name) || !names.has(x.name.replace(/ (Amazon|Apple TV) Channel$/, '')))
+    .map(({ rank, ...x }) => x);
+  return { country: country(), stream: out.filter((x) => x.kind === 'subscription' || x.kind === 'free'), rent: out.filter((x) => x.kind === 'rent' || x.kind === 'buy') };
+}
+
+module.exports = { COUNTRIES, withCountry, whereToWatch, SERVICES, GENRES, SORTS, weeklyChart, recommendations, browse, serviceList, servicePage };

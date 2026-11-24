@@ -24,6 +24,7 @@ const HELP = `Stremio+ ${P.version()} (${platform.name})
   stremio-plus start|stop|restart   control the server (addon :7010 + UI :7011)
   stremio-plus patch       make Stremio itself open with the mods (any launch: Dock, Spotlight, links)
   stremio-plus restore     undo the patch: put the original Stremio files back
+  stremio-plus status      patch state, server, and a live check of RT / JustWatch / SeriesGraph / Cinemeta / ffmpeg
   stremio-plus logs        follow the server log
   stremio-plus shortcut    (re)create the Stremio+ launcher (app / Start menu / desktop entry)
   stremio-plus setup       install dependencies and the launcher (run by the installer)
@@ -355,7 +356,19 @@ const COMMANDS = {
     launch, vanilla, enable, disable, daemon, start, stop,
     restart: async () => { await stop({ quiet: true }); await start(); },
     logs, shortcut, setup, uninstall, halt, build, apply, test, patch, restore,
-    status: () => console.log(`Stremio: ${patcher.status()}`),
+    status: async () => {
+        console.log(`Stremio: ${patcher.status()}`);
+        if (!await serverUp()) return console.log('Server: not running (stremio-plus start)');
+        console.log('Server: running');
+        // Live probes of the outside sources (addon/lib/health.js); a changed RT page or API shows up here.
+        try {
+            const h = await (await fetch(`${P.ADDON_URL}api/health?force=1`)).json();
+            for (const c of h.checks) console.log(`  ${c.ok ? 'ok  ' : 'FAIL'} ${c.name}: ${c.detail}`);
+            if (!h.ok) process.exitCode = 2;
+        } catch (e) {
+            console.log(`  health check failed: ${e.message}`);
+        }
+    },
     version: () => console.log(P.version()),
     help: () => console.log(HELP),
 };

@@ -167,4 +167,4 @@ async function getDetails(rtUrl) {
   return p;
 }
 
-module.exports = { getDetails };
+module.exports = { getDetails, scrape };

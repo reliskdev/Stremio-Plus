@@ -575,6 +575,66 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await page.evaluate(() => localStorage.removeItem('mods:ratings'));
   }
 
+
+  if (step === 'intro') {
+    // Needs a Range-capable server on :7099 with ep7.mp4 / ep8.mp4: two synthetic episodes that share a
+    // 50 s theme (at 40 s and at 95 s): tools/ui-test/make-intro-episodes.sh + range-server.js. Settings rows, country switch, Skip intro learned from audio, seek preview.
+    const scrollTo = (text) => page.evaluate((text) => [...document.querySelectorAll('div')].find((e) => e.textContent.trim() === text)?.scrollIntoView({ block: 'center' }), text);
+    await page.goto(UI + '#/settings', { waitUntil: 'networkidle2' });
+    await sleep(3000);
+    await clickText('Mods');
+    await sleep(1500);
+    await scrollTo('Skip intro'); await sleep(600);
+    await shot('60-settings-player');
+    await scrollTo('Country'); await sleep(600);
+    await shot('61-settings-home');
+    await scrollTo('Data sources'); await sleep(6000);
+    await shot('62-settings-health');
+    // Country: United Kingdom → the services row drops US-only services
+    await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('mods:settings') || '{}'); s.country = 'GB'; localStorage.setItem('mods:settings', JSON.stringify(s)); });
+    await page.goto(UI + '#/', { waitUntil: 'networkidle2' });
+    await page.reload({ waitUntil: 'networkidle2' });
+    await sleep(9000);
+    console.log('services (GB):', await page.evaluate(() => Array.from(document.querySelectorAll('[class*=service-card] img, [class*=service] img')).map((i) => i.alt).filter(Boolean).join(', ')));
+    await page.evaluate(() => [...document.querySelectorAll('*')].find((e) => e.textContent.trim() === 'Streaming services')?.scrollIntoView({ block: 'center' }));
+    await sleep(1200);
+    await shot('63-board-gb');
+    await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('mods:settings') || '{}'); delete s.country; localStorage.setItem('mods:settings', JSON.stringify(s)); });
+    // Skip intro: episode 7 teaches, episode 8 finds the shared theme (store reset before and after)
+    const introStore = path.join(__dirname, '..', '..', 'addon', 'data', 'intro', 'tt2861424.json');
+    require('fs').rmSync(introStore, { force: true });
+    const CM = encodeURIComponent('https://v3-cinemeta.strem.io/manifest.json');
+    const play = async (file, id) => {
+      const stream = encodeURIComponent(Buffer.from(require('zlib').deflateSync(JSON.stringify({ url: `http://127.0.0.1:7099/${file}` }))).toString('base64'));
+      await page.goto(UI + '#/player/' + stream + '/' + CM + '/' + CM + '/series/tt2861424/' + encodeURIComponent(id), { waitUntil: 'networkidle2' });
+      await page.waitForFunction(() => { const v = document.querySelector('video'); return v && v.duration > 0; }, { timeout: 20000 });
+    };
+    await play('ep7.mp4', 'tt2861424:7:7');
+    await sleep(12000);
+    await page.goto(UI + '#/', { waitUntil: 'networkidle2' });
+    await sleep(1000);
+    await play('ep8.mp4', 'tt2861424:7:8');
+    await sleep(8000);
+    await page.evaluate(() => { const v = document.querySelector('video'); v.currentTime = 97; v.play(); });
+    await page.mouse.move(800, 400); await sleep(150); await page.mouse.move(820, 420);
+    await sleep(2500);
+    console.log('skip pill:', await page.evaluate(() => document.querySelector('[class*=skip]')?.innerText));
+    await shot('64-skip-intro');
+    await clickText('Skip intro');
+    await sleep(1200);
+    console.log('time after skip:', await page.evaluate(() => document.querySelector('video')?.currentTime.toFixed(1)));
+    // Seek preview: hover the seek bar at ~40 %
+    const bar = await page.evaluate(() => { const r = document.querySelector('[class*=slider-wrapper]')?.getBoundingClientRect(); return r && { x: r.x, y: r.y, w: r.width, h: r.height }; });
+    if (bar) {
+      await page.mouse.move(bar.x + bar.w * 0.4, bar.y + bar.h / 2); await sleep(100);
+      await page.mouse.move(bar.x + bar.w * 0.4 + 2, bar.y + bar.h / 2);
+      await sleep(4000);
+      console.log('preview img:', await page.evaluate(() => !!document.querySelector('[class*=seek-tooltip] img')));
+      await shot('65-seek-preview');
+    }
+    require('fs').rmSync(introStore, { force: true });
+  }
+
   console.log('errors:', errors.slice(0, 15).join('\n'));
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });

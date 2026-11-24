@@ -78,4 +78,4 @@ async function decodeWindow(url, start, length) {
   return new Int16Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 2));
 }
 
-module.exports = { RATE, locate, probeDuration, decodeWindow };
+module.exports = { RATE, PROTOCOLS, locate, run, probeDuration, decodeWindow };
