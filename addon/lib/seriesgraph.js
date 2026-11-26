@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const BASE = 'https://seriesgraph.com/api';
-const FILE = path.join(__dirname, '..', 'data', 'seriesgraph.json');
+const FILE = require('./paths').data('seriesgraph.json');
 const TTL = 12 * 60 * 60 * 1000;
 const UA = { 'User-Agent': 'stremio-plus (personal Stremio mod)' };
 

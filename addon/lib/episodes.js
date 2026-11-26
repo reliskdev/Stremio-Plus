@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
-const DIR = path.join(__dirname, '..', 'data', 'episodes');
+const DIR = require('./paths').data('episodes');
 const TTL = 24 * 60 * 60 * 1000;
 fs.mkdirSync(DIR, { recursive: true });
 const inflight = new Map();

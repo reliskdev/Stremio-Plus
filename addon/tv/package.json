@@ -1,0 +1,20 @@
+{
+  "name": "stremio-plus-tv-service",
+  "private": true,
+  "description": "The Stremio+ server bundled as a Samsung TV (Tizen) web service, so the TV app runs without the Mac.",
+  "scripts": {
+    "build": "webpack --mode production"
+  },
+  "dependencies": {
+    "core-js": "3.51.0",
+    "express": "4.22.3",
+    "node-fetch": "2.7.0"
+  },
+  "devDependencies": {
+    "@babel/core": "7.29.0",
+    "@babel/preset-env": "7.29.3",
+    "babel-loader": "10.0.0",
+    "webpack": "5.106.2",
+    "webpack-cli": "6.0.1"
+  }
+}

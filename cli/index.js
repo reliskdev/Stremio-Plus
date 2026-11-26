@@ -32,7 +32,7 @@ const HELP = `Stremio+ ${P.version()} (${platform.name})
   stremio-plus version
 ${P.isDevCheckout() ? `
   samsung tv:
-  stremio-plus tv build    package the TV app (UI inside, talks to this Mac) as dist/tv/StremioPlus.wgt
+  stremio-plus tv build    package the TV app (UI + Stremio+ server inside, runs on its own) as dist/tv/StremioPlus.wgt
   stremio-plus tv install <tv-ip>   sign with your Samsung certificate and install it on the TV
   stremio-plus tv doctor   what's still needed (Tizen CLI, certificate, TV developer mode)
 ` : ''}${P.isDevCheckout() ? `
@@ -335,11 +335,31 @@ const apply = async () => {
 
 const test = async (step) => {
     devOnly();
+    if (step === 'tv') return testTv();
     await start({ quiet: true });
-    // `test tv`: the Samsung TV build's smoke test (tools/ui-test/tv.js)
-    await new Promise((resolve) => spawn(process.execPath, step === 'tv' ? ['tv.js'] : ['test.js', step || 'all'], {
+    await new Promise((resolve) => spawn(process.execPath, ['test.js', step || 'all'], {
         cwd: path.join(P.ROOT, 'tools', 'ui-test'), stdio: 'inherit',
     }).on('exit', resolve));
+};
+
+// The Samsung TV build's smoke test (tools/ui-test/tv.js): the Mac server steps aside so the TV
+// service bundle (web/build-tizen/service) answers on :7010, as it does on the TV, with Node 18+ globals removed.
+const testTv = async () => {
+    const bundle = path.join(P.WEB, 'build-tizen', 'service', 'index.js');
+    if (!fs.existsSync(bundle)) { console.error('no TV build: run `stremio-plus tv build`'); process.exit(1); }
+    await stop({ quiet: true });
+    const data = fs.mkdtempSync(path.join(require('os').tmpdir(), 'stremio-plus-tv-data-'));
+    const service = spawn(process.execPath, [path.join(P.ROOT, 'tools', 'ui-test', 'tv-service.js'), bundle, data], { stdio: 'inherit' });
+    try {
+        await sleep(2500);
+        await new Promise((resolve) => spawn(process.execPath, ['tv.js'], {
+            cwd: path.join(P.ROOT, 'tools', 'ui-test'), stdio: 'inherit',
+        }).on('exit', resolve));
+    } finally {
+        service.kill();
+        fs.rmSync(data, { recursive: true, force: true });
+        await start({ quiet: true });
+    }
 };
 
 const logs = () => {

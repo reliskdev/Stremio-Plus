@@ -1,9 +1,8 @@
-// Samsung TV (Tizen) app: builds the modded UI as a packaged TV app (.wgt) with the UI inside, signs it
-// with your Samsung certificate and installs it over the LAN. The TV app talks to this Mac for everything that needs
-// a computer (the Stremio+ addon server :7010, Stremio's streaming server :11470), so the Mac's LAN address is baked
-// into the build (Settings → Mods → TV on the TV overrides it).
+// Samsung TV (Tizen) app: builds the modded UI as a packaged TV app (.wgt) with the UI inside and the
+// Stremio+ server bundled as a Tizen web service (addon/tv), so the TV needs no computer. Signs it with your Samsung
+// certificate and installs it over the LAN.
 //
-//   stremio-plus tv build [--server <mac-ip>]   web/build-tizen + dist/tv/StremioPlus.wgt (unsigned)
+//   stremio-plus tv build                       web/build-tizen + dist/tv/StremioPlus.wgt (unsigned)
 //   stremio-plus tv install <tv-ip> [--cert <profile>]   sign with Tizen CLI, connect, install, start
 //   stremio-plus tv run <tv-ip>                 start the installed app
 //   stremio-plus tv doctor                      what's missing (Tizen CLI, certificate, Stremio+ server)
@@ -71,31 +70,32 @@ const zip = async (dir, out) => {
     }
 };
 
-const build = async (args) => {
+const webpackRun = (cwd, args, env = {}) => new Promise((resolve, reject) => {
+    const child = spawn('npx', ['webpack', ...args], { cwd, shell: process.platform === 'win32', env: { ...process.env, ...env } });
+    let buf = '';
+    const filter = (d) => {
+        buf += d;
+        const lines = buf.split('\n');
+        buf = lines.pop();
+        lines.filter((l) => /ERROR|Module not found|compiled/.test(l)).forEach((l) => console.log(l));
+    };
+    child.stdout.on('data', filter);
+    child.stderr.on('data', filter);
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`build failed (exit ${code})`))));
+});
+
+const SERVICE = path.join(P.ADDON, 'tv');
+
+const build = async () => {
     if (!P.isDevCheckout()) throw new Error('tv build needs a development checkout with web/ (the stremio-web fork)');
-    const server = flag(args, 'server') || readConfig().tvServer || lanAddress();
-    if (!server) console.warn('could not find this Mac on a LAN; set the address on the TV (Settings → Mods → TV) or pass --server');
-    console.log(`building the TV app${server ? ` (Stremio+ server: ${server})` : ''}…`);
-    await new Promise((resolve, reject) => {
-        const child = spawn('npx', ['webpack', '--mode', 'production', '--env', 'tizen', ...(server ? ['--env', `STREMIO_PLUS_SERVER=${server}`] : [])], {
-            cwd: P.WEB, shell: process.platform === 'win32', env: { ...process.env, SERVICE_WORKER_DISABLED: 'true' },
-        });
-        let buf = '';
-        const filter = (d) => {
-            buf += d;
-            const lines = buf.split('\n');
-            buf = lines.pop();
-            lines.filter((l) => /ERROR|Module not found|compiled/.test(l)).forEach((l) => console.log(l));
-        };
-        child.stdout.on('data', filter);
-        child.stderr.on('data', filter);
-        child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`build failed (exit ${code})`))));
-    });
+    console.log('building the TV app…');
+    await webpackRun(P.WEB, ['--mode', 'production', '--env', 'tizen'], { SERVICE_WORKER_DISABLED: 'true' });
+    console.log('bundling the Stremio+ service for the TV…');
+    if (!fs.existsSync(path.join(SERVICE, 'node_modules'))) await sh('npm', ['install', '--no-audit', '--no-fund'], { cwd: SERVICE });
+    await webpackRun(SERVICE, ['--mode', 'production']); // → web/build-tizen/service/index.js
     stampVersion();
     fs.mkdirSync(OUT, { recursive: true });
     await zip(BUILD, WGT);
-    // The TV calls subtitle sync / seek previews / skip intro on this Mac; let LAN callers in (addon/server.js).
-    writeConfig({ tvLan: true, ...(flag(args, 'server') ? { tvServer: server } : {}) });
     console.log(`unsigned package: ${path.relative(process.cwd(), WGT)} (${(fs.statSync(WGT).size / 1e6).toFixed(1)} MB)`);
     console.log('next: stremio-plus tv install <tv-ip>   (signs it with your Samsung certificate)');
 };
@@ -104,7 +104,7 @@ const connect = async (sdb, tv) => {
     const target = tv.includes(':') ? tv : `${tv}:26101`;
     const out = await sh(sdb, ['connect', target], { quiet: true });
     if (!/connected/i.test(out) || /fail|unable/i.test(out)) {
-        throw new Error(`could not reach the TV at ${target}. On the TV: Apps → type 1 2 3 4 5 → Developer mode On, Host PC IP = ${lanAddress() || 'this Mac'}, then restart the TV.\n${out.trim()}`);
+        throw new Error(`could not reach the TV at ${target}. On the TV: Apps → type 1 2 3 4 5 → Developer mode On, Host PC IP = ${lanAddress() || 'this computer'}, then restart the TV.\n${out.trim()}`);
     }
     const devices = await sh(sdb, ['devices'], { quiet: true });
     const line = devices.split('\n').find((l) => l.startsWith(target));
@@ -117,7 +117,7 @@ const install = async (args) => {
     const tizen = tizenTool('tizen');
     const sdb = tizenTool('sdb');
     if (!tizen || !sdb) throw new Error('Tizen CLI not found. Run `stremio-plus tv doctor` for setup steps.');
-    if (!fs.existsSync(path.join(BUILD, 'config.xml'))) await build(args);
+    if (!fs.existsSync(path.join(BUILD, 'service', 'index.js'))) await build();
     const cert = flag(args, 'cert') || readConfig().tvCert || 'StremioPlus';
 
     console.log(`signing with certificate profile "${cert}"…`);
@@ -155,10 +155,10 @@ const doctor = async () => {
     const tizen = tizenTool('tizen');
     const sdb = tizenTool('sdb');
     const java = spawnSync('java', ['-version'], { encoding: 'utf8' }).status === 0;
-    const mac = readConfig().tvServer || lanAddress();
+    const mac = lanAddress();
     const line = (ok, text) => console.log(`  ${ok ? 'ok  ' : 'TODO'} ${text}`);
-    console.log('Samsung TV app');
-    line(!!mac, mac ? `this Mac on the LAN: ${mac}` : 'this Mac has no LAN address');
+    console.log('Samsung TV app (only needed once, to install it; the TV app itself runs on its own)');
+    line(!!mac, mac ? `this computer on the LAN: ${mac}` : 'this computer has no LAN address (it must share the TV\'s network to install)');
     line(java, java ? 'Java runtime' : 'Java runtime (Tizen CLI needs one): brew install --cask temurin@17');
     line(!!tizen && !!sdb, tizen ? `Tizen CLI: ${tizen}` :
         'Tizen CLI: install Tizen Studio (CLI only is enough) from https://developer.samsung.com/smarttv/develop/getting-started/setting-up-sdk/installing-tv-sdk.html,\n' +
@@ -169,7 +169,7 @@ const doctor = async () => {
     line(profiles.includes(cert), profiles.includes(cert) ? `certificate profile "${cert}"` :
         `Samsung certificate profile "${cert}": open Tizen Studio's Certificate Manager → + → Samsung → TV → name it ${cert},\n` +
         '         sign in with a Samsung account, and add your TV\'s DUID (shown once the TV is connected in Device Manager)');
-    console.log('  on the TV: Apps → type 1 2 3 4 5 → Developer mode On, Host PC IP = ' + (mac || 'this Mac') + ', restart the TV');
+    console.log('  on the TV: Apps → type 1 2 3 4 5 → Developer mode On, Host PC IP = ' + (mac || 'this computer') + ', restart the TV');
     console.log('  then: stremio-plus tv build && stremio-plus tv install <tv-ip>');
 };
 
@@ -177,7 +177,7 @@ module.exports = async (sub, ...args) => {
     const cmds = { build, install, run, doctor };
     const fn = cmds[sub];
     if (!fn) {
-        console.log('usage: stremio-plus tv build [--server <mac-ip>] | install <tv-ip> [--cert <profile>] | run [<tv-ip>] | doctor');
+        console.log('usage: stremio-plus tv build | install <tv-ip> [--cert <profile>] | run [<tv-ip>] | doctor');
         process.exitCode = 1;
         return;
     }

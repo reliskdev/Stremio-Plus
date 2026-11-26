@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const sharp = require('sharp');
 
-const DIR = path.join(__dirname, '..', 'data', 'posters');
+const DIR = require('./paths').data('posters');
 fs.mkdirSync(DIR, { recursive: true });
 
 const W = 300, H = 450;

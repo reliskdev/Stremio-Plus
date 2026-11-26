@@ -6,12 +6,15 @@ const path = require('path');
 
 const URL = 'https://apis.justwatch.com/graphql';
 const UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
-const { AsyncLocalStorage } = require('async_hooks');
+// AsyncLocalStorage (Node 12.17+) keeps the country per request. The TV service may run on an older Node; it serves
+// one viewer, so a plain variable set for the request is enough there.
+const { AsyncLocalStorage } = (() => { try { return require('async_hooks'); } catch { return {}; } })();
 
 // Country for every query in the current request (set with withCountry in server.js), US by default.
 const COUNTRIES = ['US', 'GB', 'CA', 'AU', 'IE', 'NZ', 'DE', 'AT', 'CH', 'FR', 'BE', 'NL', 'ES', 'IT', 'PT', 'SE',
   'NO', 'DK', 'FI', 'PL', 'BR', 'MX', 'AR', 'IN', 'JP', 'KR', 'ZA'];
-const countryStore = new AsyncLocalStorage();
+let lastCountry = 'US';
+const countryStore = AsyncLocalStorage ? new AsyncLocalStorage() : { getStore: () => lastCountry, run: (c, fn) => { lastCountry = c; return fn(); } };
 const country = () => countryStore.getStore() || 'US';
 const withCountry = (c, fn) => countryStore.run(COUNTRIES.includes(String(c || '').toUpperCase()) ? String(c).toUpperCase() : 'US', fn);
 const TTL = 6 * 60 * 60 * 1000;
@@ -108,7 +111,7 @@ async function weeklyChart(serviceId, limit = 20) {
 }
 
 // IMDb id → JustWatch node id, found by title search. Persisted; misses retried after a day.
-const IDS_FILE = path.join(__dirname, '..', 'data', 'justwatch-ids.json');
+const IDS_FILE = require('./paths').data('justwatch-ids.json');
 let ids = {};
 try { ids = JSON.parse(fs.readFileSync(IDS_FILE, 'utf8')); } catch {}
 let saveTimer;

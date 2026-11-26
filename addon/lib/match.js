@@ -3,7 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const FILE = path.join(__dirname, '..', 'data', 'matches.json');
+const FILE = require('./paths').data('matches.json');
 const MISS_TTL = 24 * 60 * 60 * 1000;
 let store = {};
 try { store = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch {}

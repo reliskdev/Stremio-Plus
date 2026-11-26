@@ -115,20 +115,22 @@ so rebase conflicts are easy to find (`git grep -n "\[rt-mod\]\|\[mods\]"`).
 
 ## Samsung TV
 
-A separate Stremio+ app for Samsung TVs (Tizen), built from the same fork. The UI is packaged inside the app (nothing
-is hosted); the TV uses this Mac over the LAN for the Stremio+ addon server (Rotten Tomatoes, subtitle sync, seek
-previews, skip intro) and Stremio's streaming server (torrents). Video plays in the TV's own player (AVPlay).
+A separate Stremio+ app for Samsung TVs (Tizen), built from the same fork, that runs on its own: the UI is packaged
+inside the app (nothing hosted) and the Stremio+ server (Rotten Tomatoes, recommendations, where to watch, episode
+ratings) runs on the TV as a background service. Video plays in the TV's own player (AVPlay). Subtitle sync, seek
+previews and skip intro need ffmpeg and stay Mac-only. Torrents need debrid, or a streaming server on a computer
+(Settings → Streaming), like the official TV app.
 
 ```bash
 bin/stremio-plus tv doctor               # what's missing: Java, Tizen CLI, Samsung certificate, TV developer mode
-bin/stremio-plus tv build                # web/build-tizen + dist/tv/StremioPlus.wgt, this Mac's LAN IP baked in
+bin/stremio-plus tv build                # dist/tv/StremioPlus.wgt (UI + service)
 bin/stremio-plus tv install <tv-ip>  # sign with the Samsung certificate, install, open
-bin/stremio-plus test tv                 # headless smoke test of the TV build (Tizen UA, remote keys)
+bin/stremio-plus test tv                 # headless smoke test of the TV build against its own service
 ```
 
-After pulling a new upstream Stremio into `web/` (see below), `tv build` + `tv install` updates the TV app too.
-The Mac's address can be changed on the TV in Settings → Mods → TV. Remote: arrows/OK navigate, Back goes back
-(closes menus first, exits on the Board), play/pause/stop/fast-forward/rewind work in the player.
+A computer is only needed to build and install it. After pulling a new upstream Stremio into `web/` (see below),
+`tv build` + `tv install` updates the TV app too. Remote: arrows/OK navigate, Back goes back (closes menus first, exits
+on the Board), play/pause/stop/fast-forward/rewind work in the player.
 
 ## Caveats
 

@@ -4,7 +4,7 @@
 const { scrape } = require('./details');
 const { fetchPage, buildPath } = require('./rt');
 const jw = require('./justwatch');
-const { locate } = require('./subsync/ffmpeg');
+const { LITE } = require('./paths');
 
 const TTL = 10 * 60 * 1000;
 const TIMEOUT = 15000;
@@ -43,7 +43,7 @@ const PROBES = [
     return 'ok';
   }],
   ['ffmpeg', 'ffmpeg (subtitle sync, seek previews, skip intro)', async () => {
-    const bin = locate('ffmpeg');
+    const bin = require('./subsync/ffmpeg').locate('ffmpeg');
     if (!bin) throw new Error('not found (is Stremio installed?)');
     return bin;
   }],
@@ -55,7 +55,8 @@ let running = null;
 async function check({ force = false } = {}) {
   if (!force && last && Date.now() - last.at < TTL) return last;
   if (running) return running;
-  running = Promise.all(PROBES.map(async ([id, name, probe]) => {
+  // The TV service (LITE) has no ffmpeg: nothing there uses it
+  running = Promise.all(PROBES.filter(([id]) => !(LITE && id === 'ffmpeg')).map(async ([id, name, probe]) => {
     const t = Date.now();
     try {
       const detail = await withTimeout(probe());

@@ -5,7 +5,7 @@ const { GENRES, SERVICES, BASE_CATALOGS, encodeConfig, decodeConfig, catalogsFor
 const { seriesGraph } = require('./lib/seriesgraph');
 const { buildPath, fetchPage } = require('./lib/rt');
 const { resolveAll, findByImdb, guessRtUrl } = require('./lib/match');
-const { renderPoster } = require('./lib/poster');
+const { LITE } = require('./lib/paths');
 const { getDetails } = require('./lib/details');
 const { enrichAll, getCinemeta } = require('./lib/enrich');
 const { rtEpisode } = require('./lib/episodes');
@@ -18,6 +18,7 @@ const PAGE_SIZE = 40;
 const MAX_RT_PAGES = 12;
 
 const app = express();
+module.exports = { app };
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Headers', '*');
@@ -169,7 +170,8 @@ function parseExtra(str) {
 }
 
 // ---------- Catalog ----------
-app.get(['/catalog/:type/:id{/:extra}', '/:config/catalog/:type/:id{/:extra}'], async (req, res) => {
+// Spelled out (not `{/:extra}`) so the route works in Express 5 here and Express 4 in the TV service.
+app.get(['/catalog/:type/:id', '/catalog/:type/:id/:extra', '/:config/catalog/:type/:id', '/:config/catalog/:type/:id/:extra'], async (req, res) => {
   const cfg = decodeConfig(req.params.config);
   const id = req.params.id.replace(/\.json$/, '');
   const cat = catalogsFor(cfg).find((c) => c.id === id && c.type === req.params.type);
@@ -204,7 +206,8 @@ app.get('/poster/:imdb.jpg', async (req, res) => {
   const query = { ...req.query };
   if (query.fallback && !String(query.fallback).startsWith('https://resizing.flixster.com/')) delete query.fallback;
   try {
-    const img = await renderPoster(req.params.imdb, query);
+    if (LITE) throw new Error('no posters on the TV'); // sharp is native; the TV uses clean posters
+    const img = await require('./lib/poster').renderPoster(req.params.imdb, query);
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.end(img);
@@ -496,116 +499,9 @@ app.get('/api/home/browse', async (req, res) => {
   }
 });
 
-// ---------- Subtitle sync ----------
-// Spawns ffmpeg on a URL the caller passes, so it only answers local callers (the addon port listens on all
-// interfaces). ffmpeg is also limited to network protocols (lib/subsync/ffmpeg.js).
-const subsync = require('./lib/subsync');
-const { align: alignCues } = require('./lib/subsync/align');
-const { parseSubtitles: parseSubs, retime: retimeCues } = require('./lib/subsync/subs');
-const { renderTimeline } = require('./lib/subsync/timeline');
-
-// The Samsung TV app runs these on the Mac too: with config `tvLan: true` (set by `stremio-plus tv build`)
-// callers on the private LAN are let in as well. Read on each request, so flipping it needs no restart.
-const PRIVATE_LAN = /^(::ffff:)?(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|^f[cd][0-9a-f]{2}:|^fe80:/i;
-const tvLan = () => {
-  try { return JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'data', 'config.json'), 'utf8')).tvLan === true; } catch { return false; }
-};
-function localOnly(req, res, next) {
-  const ip = req.socket.remoteAddress || '';
-  if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return next();
-  if (PRIVATE_LAN.test(ip) && tvLan()) return next();
-  res.status(403).json({ error: 'subtitle sync is only available on this computer' });
-}
-function needUrl(req, res, name) {
-  const v = req.query[name];
-  if (typeof v === 'string' && subsync.isHttp(v)) return v;
-  res.status(400).json({ error: `?${name}= must be an http(s) URL` });
-  return null;
-}
-
-app.get('/api/subsync/speech', localOnly, async (req, res) => {
-  const url = needUrl(req, res, 'url');
-  if (!url) return;
-  try {
-    res.json(await subsync.getSpeech(url, req.query.key));
-  } catch (e) {
-    res.status(502).json({ error: e.message });
-  }
-});
-
-app.get('/api/subsync/speech.png', localOnly, async (req, res) => {
-  const url = needUrl(req, res, 'url');
-  if (!url) return;
-  try {
-    const speech = await subsync.getSpeech(url, req.query.key);
-    let cues = null, aligned = null, title = `speech · ${speech.windows.length} windows · ${speech.duration}s`;
-    if (typeof req.query.sub === 'string' && subsync.isHttp(req.query.sub)) {
-      cues = await subsync.fetchSubtitle(req.query.sub);
-      const r = alignCues(cues, speech);
-      aligned = retimeCues(cues, r.offset, r.scale);
-      title = `offset ${r.offset >= 0 ? '+' : ''}${r.offset}s · scale ${r.scale.toFixed(4)} · score ${r.scoreBefore} → ${r.score} · margin ${r.margin}${r.confident ? '' : ` · not confident: ${r.reason}`}`;
-    }
-    res.type('png').send(await renderTimeline(speech, { cues, aligned, title }));
-  } catch (e) {
-    res.status(502).json({ error: e.message });
-  }
-});
-
-// → { offset, scale, score, scoreBefore, margin, confident, reason, retimedUrl? }
-// Optional ?key= identifies the video independently of the URL (videoHash / filename + size), so links that
-// carry a session token still hit the cache.
-app.get('/api/subsync/align', localOnly, async (req, res) => {
-  const url = needUrl(req, res, 'url');
-  const sub = url && needUrl(req, res, 'sub');
-  if (!url || !sub) return;
-  try {
-    const r = await subsync.syncSubtitle(url, sub, req.query.key);
-    res.json(r.retimed ? { ...r, retimedUrl: `${baseUrl(req)}/api/subsync/retimed/${r.id}.srt` } : r);
-  } catch (e) {
-    res.status(502).json({ error: e.message });
-  }
-});
-
-app.get('/api/subsync/retimed/:id.srt', (req, res) => {
-  const srt = subsync.readRetimed(req.params.id);
-  if (!srt) return res.status(404).end();
-  res.type('application/x-subrip; charset=utf-8').send(srt);
-});
-
-// ---------- Seek bar previews + skip intro (ffmpeg on caller-supplied URLs, so local callers only) ----------
-const thumbs = require('./lib/media/thumbs');
-const intro = require('./lib/media/intro');
-
-// GET /api/thumb?url=<stream>&t=754&key=<videoKey> → JPEG (320 px wide) of the keyframe near t (10 s grid);
-// 204 when a newer request replaced this one before it ran.
-app.get('/api/thumb', localOnly, async (req, res) => {
-  const url = needUrl(req, res, 'url');
-  const t = Number(req.query.t);
-  if (!url) return;
-  if (!(t >= 0)) return res.status(400).json({ error: '?t= must be seconds' });
-  try {
-    const jpg = await thumbs.thumbnail(url, t, req.query.key);
-    if (!jpg) return res.status(204).end();
-    res.setHeader('Cache-Control', 'private, max-age=86400');
-    res.type('jpeg').send(jpg);
-  } catch (e) {
-    res.status(502).json({ error: e.message });
-  }
-});
-
-// GET /api/intro?url=<stream>&id=tt123:1:2&key=<videoKey> → { intro: { start, end } | null, source, peers }
-// Fingerprints the episode's opening minutes (first call per release takes a while) and matches it against the
-// other episodes of the show played before.
-app.get('/api/intro', localOnly, async (req, res) => {
-  const url = needUrl(req, res, 'url');
-  if (!url) return;
-  if (!intro.parseId(req.query.id)) return res.status(400).json({ error: '?id= must look like tt123:1:2' });
-  try {
-    res.json(await intro.findIntro(url, req.query.id, req.query.key));
-  } catch (e) {
-    res.status(502).json({ error: e.message });
-  }
-});
+// ---------- Mac-only: subtitle sync, seek previews, skip intro (ffmpeg) and the UI host ----------
+// The Samsung TV service runs this file too, with STREMIO_PLUS_LITE=1: none of that exists on a TV.
+const mac = LITE ? null : require('./mac-routes')(app);
 
 // ---------- Health of outside sources ----------
 const health = require('./lib/health');
@@ -635,24 +531,11 @@ app.get(['/', '/configure', '/:config/configure'], (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'configure.html'));
 });
 
-// ---------- Modded Stremio web UI (stremio-web fork build) ----------
-const UI_PORT = process.env.UI_PORT || 7011;
-// Installed copies ship the prebuilt UI in ui/; a development checkout builds it into web/build.
-const UI_BUILD = process.env.UI_BUILD || [path.join(__dirname, '..', 'ui'), path.join(__dirname, '..', 'web', 'build')]
-  .find((dir) => fs.existsSync(path.join(dir, 'index.html'))) || path.join(__dirname, '..', 'web', 'build');
-const ui = express();
-// Lets the CLI tell its own server from another Stremio+ copy's before stopping it (UI port is localhost-only).
-ui.get('/__stremio-plus', (req, res) => res.json({ root: __dirname, pid: process.pid }));
-// Always revalidate: rebuilt mods reuse the same asset paths, and this is localhost anyway.
-ui.use(express.static(UI_BUILD, { setHeaders: (res) => res.set('Cache-Control', 'no-cache') }));
-ui.use((req, res) => res.sendFile(path.join(UI_BUILD, 'index.html')));
-ui.listen(UI_PORT, '127.0.0.1', () => console.log(`   Stremio UI: http://127.0.0.1:${UI_PORT}/`));
-
-app.listen(PORT, () => {
+const server = app.listen(PORT, LITE ? '127.0.0.1' : undefined, () => {
   warmImdbEpisodes();
-  subsync.prune();
-  thumbs.prune();
+  if (mac) mac.prune();
   console.log(`🍅 Rotten Tomatoes Picks running`);
   console.log(`   Configure:  http://127.0.0.1:${PORT}/configure`);
   console.log(`   Manifest:   http://127.0.0.1:${PORT}/manifest.json`);
 });
+module.exports.server = server;

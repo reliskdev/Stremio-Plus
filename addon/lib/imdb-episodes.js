@@ -8,7 +8,8 @@ const zlib = require('zlib');
 const readline = require('readline');
 const { Readable } = require('stream');
 
-const FILE = path.join(__dirname, '..', 'data', 'imdb-episodes.json');
+const FILE = require('./paths').data('imdb-episodes.json');
+const { LITE } = require('./paths');
 const TTL = 7 * 24 * 60 * 60 * 1000;
 const BASE = 'https://datasets.imdbws.com';
 
@@ -57,7 +58,7 @@ function refresh() {
 
 // Load from disk (or build) on first use; rebuild in the background when stale.
 function load() {
-  if (index) return;
+  if (index || LITE) return; // the TV skips the dataset (two big downloads); SeriesGraph has the same IMDb ratings
   try {
     const c = JSON.parse(fs.readFileSync(FILE, 'utf8'));
     index = c.idx;
@@ -67,13 +68,18 @@ function load() {
   }
 }
 
+// On the TV: the same IMDb ratings, from SeriesGraph (one small request per show, cached by lib/seriesgraph).
+const liteRatings = (seriesId) => require('./seriesgraph').seriesGraph(seriesId).then((g) => (g && g.imdb) || {}).catch(() => ({}));
+
 async function imdbEpisodeRating(seriesId, season, episode) {
+  if (LITE) return (await liteRatings(seriesId))[`${season}:${episode}`] ?? null;
   load();
   if (!index && building) await building;
   return index?.[seriesId]?.[`${season}:${episode}`] ?? null;
 }
 
 async function imdbSeriesRatings(seriesId) {
+  if (LITE) return liteRatings(seriesId);
   load();
   if (!index && building) await building;
   return index?.[seriesId] || {};

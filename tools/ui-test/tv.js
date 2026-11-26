@@ -1,6 +1,7 @@
-// Smoke test for the Samsung TV build: serves web/build-tizen over http, opens it in headless Brave with a
-// Tizen user agent at 1920x1080 and a stubbed `window.tizen`, then drives it with remote keys.
-// Usage: node tv.js   (or: bin/stremio-plus test tv). Needs `stremio-plus tv build` first. Shots in ./shots/tv-*.png
+// Smoke test for the Samsung TV build: serves web/build-tizen over http, opens it in headless Brave with
+// a Tizen user agent at 1920x1080 and a stubbed `window.tizen`, then drives it with remote keys. Run it through
+// `bin/stremio-plus test tv`, which puts the TV's own service bundle on :7010 instead of the Mac server.
+// Needs `stremio-plus tv build` first. Shots in ./shots/tv-*.png
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
@@ -48,7 +49,11 @@ const server = http.createServer((req, res) => {
                 getSupportedKeys: () => ['MediaPlayPause', 'MediaPlay', 'MediaPause', 'MediaStop', 'MediaFastForward', 'MediaRewind'].map((name) => ({ name })),
                 registerKey: (k) => window.__registered.push(k),
             },
-            application: { getCurrentApplication: () => ({ exit: () => { window.__exited = true; } }) },
+            application: {
+                getCurrentApplication: () => ({ appInfo: { packageId: 'StrmPlusTV' }, exit: () => { window.__exited = true; } }),
+                launchAppControl: (control, id, ok) => { window.__launched = id; ok(); },
+            },
+            ApplicationControl: function(operation) { this.operation = operation; },
         };
         window.webapis = { avplay: {} };
     });
@@ -57,8 +62,6 @@ const server = http.createServer((req, res) => {
     page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text().slice(0, 200)); });
     page.on('requestfailed', (r) => errors.push('requestfailed: ' + r.url().slice(0, 120) + ' ' + (r.failure() && r.failure().errorText)));
     page.on('console', async (m) => { if (m.type() === 'error' && m.args().length > 1) { try { errors.push('detail: ' + (await m.args()[1].evaluate((e) => (e && (e.message || String(e))) + ' ' + ((e && e.stack) || '').slice(0, 400)))); } catch { /* */ } } });
-    const addonHosts = new Set();
-    page.on('request', (r) => { const m = r.url().match(/^https?:\/\/([^/]+):7010\//); if (m) addonHosts.add(m[1]); });
     const shot = async (name) => { await page.screenshot({ path: path.join(OUT, `tv-${name}.png`) }); console.log('shot', `tv-${name}`); };
     const key = async (keyCode, key = '') => {
         await page.evaluate((keyCode, key) => {
@@ -77,12 +80,14 @@ const server = http.createServer((req, res) => {
     const state = await page.evaluate(() => ({
         hash: location.hash,
         registered: window.__registered,
-        tvDone: localStorage.getItem('mods:tvStreamingServer'),
+        launched: window.__launched || null,
+        service: !!document.body.innerText,
         appText: (document.getElementById('app')?.innerText || '').slice(0, 120).replace(/\s+/g, ' '),
     }));
     report('app rendered', state.appText.length > 20, state.appText);
     report('media keys registered', state.registered.length >= 4, state.registered.join(', '));
-    report('streaming server pointed at the Mac (once)', !!state.tvDone, state.tvDone || 'not set');
+    const svc = await page.evaluate(() => fetch('http://127.0.0.1:7010/manifest.json').then((r) => r.json()).then((m) => m.id).catch((e) => String(e)));
+    report('TV service answers on 127.0.0.1:7010', svc === 'community.rottentomatoes.picks', svc);
 
     // D-pad: spatial navigation moves focus
     await page.keyboard.press('ArrowDown');
@@ -114,20 +119,19 @@ const server = http.createServer((req, res) => {
     await key(10009);
     report('Back on the Board exits the app', await page.evaluate(() => window.__exited));
 
-    // Settings → Mods shows the TV group
+    // Settings → Mods: the addon server row says it runs on this TV
     await page.evaluate(() => { location.hash = '#/settings?section=mods'; });
-    await sleep(2500);
-    const tvGroup = await page.evaluate(() => {
-        const el = document.querySelector('[data-row-id="mods-tv-server"], #mods-tv-server') ||
-            Array.from(document.querySelectorAll('div')).find((d) => d.textContent.trim() === 'Stremio+ server');
+    await sleep(3000);
+    const onTv = await page.evaluate(() => {
+        const el = Array.from(document.querySelectorAll('*')).find((d) => d.childElementCount === 0 && /on this TV/.test(d.textContent));
         if (el) el.scrollIntoView({ block: 'center' });
-        return !!el;
+        return el ? el.textContent.trim() : null;
     });
     await sleep(800);
-    report('Settings → Mods has the TV server row', tvGroup);
+    report('Settings → Mods: addon server runs on this TV', !!onTv, onTv || '');
     await shot('04-mods-tv');
 
-    // An addon installed on the Mac syncs with a loopback URL; the TV must still load its rows (worker rewrite)
+    // The RT addon (installed on the account with a 127.0.0.1:7010 URL) loads its rows from the TV's own service
     await page.evaluate(() => { location.hash = '#/addons?addon=' + encodeURIComponent('http://127.0.0.1:7010/manifest.json'); });
     await sleep(3000);
     const installed = await page.evaluate(() => {
@@ -140,8 +144,9 @@ const server = http.createServer((req, res) => {
     await page.evaluate(() => { location.hash = '#/'; });
     await sleep(9000);
     const rtRow = await page.evaluate(() => /RT ·|Rotten|Certified Fresh/i.test(document.body.innerText));
-    report('loopback addon (127.0.0.1:7010) loads rows on the TV', installed && rtRow, installed ? '' : 'no Install button');
-    report('addon requests go to the Mac, not loopback', !addonHosts.has('127.0.0.1') && addonHosts.size > 0, Array.from(addonHosts).join(', '));
+    report('RT addon rows load from the TV service', installed && rtRow, installed ? '' : 'no Install button');
+    const rt = await page.evaluate(() => fetch('http://127.0.0.1:7010/api/card/tt15239678?type=movie').then((r) => r.json()).then((j) => j.tomato).catch(() => null));
+    report('RT scores from the TV service', typeof rt === 'number', String(rt));
     await shot('05-board-rt');
 
     console.log(errors.length ? `${errors.length} page errors:\n  ` + Array.from(new Set(errors)).slice(0, 15).join('\n  ') : 'no page errors');

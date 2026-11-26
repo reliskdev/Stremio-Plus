@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { getDetails } = require('./details');
 
-const DIR = path.join(__dirname, '..', 'data', 'cinemeta');
+const DIR = require('./paths').data('cinemeta');
 const TTL = 3 * 24 * 60 * 60 * 1000;
 fs.mkdirSync(DIR, { recursive: true });
 const mem = new Map();
