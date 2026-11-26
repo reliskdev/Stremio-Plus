@@ -504,9 +504,16 @@ const { align: alignCues } = require('./lib/subsync/align');
 const { parseSubtitles: parseSubs, retime: retimeCues } = require('./lib/subsync/subs');
 const { renderTimeline } = require('./lib/subsync/timeline');
 
+// The Samsung TV app runs these on the Mac too: with config `tvLan: true` (set by `stremio-plus tv build`)
+// callers on the private LAN are let in as well. Read on each request, so flipping it needs no restart.
+const PRIVATE_LAN = /^(::ffff:)?(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|^f[cd][0-9a-f]{2}:|^fe80:/i;
+const tvLan = () => {
+  try { return JSON.parse(require('fs').readFileSync(require('path').join(__dirname, 'data', 'config.json'), 'utf8')).tvLan === true; } catch { return false; }
+};
 function localOnly(req, res, next) {
   const ip = req.socket.remoteAddress || '';
   if (ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1') return next();
+  if (PRIVATE_LAN.test(ip) && tvLan()) return next();
   res.status(403).json({ error: 'subtitle sync is only available on this computer' });
 }
 function needUrl(req, res, name) {

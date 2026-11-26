@@ -31,6 +31,11 @@ const HELP = `Stremio+ ${P.version()} (${platform.name})
   stremio-plus uninstall   remove the launcher and agent${P.isDevCheckout() ? '' : ', then this copy of Stremio+'}
   stremio-plus version
 ${P.isDevCheckout() ? `
+  samsung tv:
+  stremio-plus tv build    package the TV app (UI inside, talks to this Mac) as dist/tv/StremioPlus.wgt
+  stremio-plus tv install <tv-ip>   sign with your Samsung certificate and install it on the TV
+  stremio-plus tv doctor   what's still needed (Tizen CLI, certificate, TV developer mode)
+` : ''}${P.isDevCheckout() ? `
   development:
   stremio-plus build       rebuild the modded UI (web/) into web/build
   stremio-plus apply       build, restart the server, relaunch Stremio
@@ -331,7 +336,8 @@ const apply = async () => {
 const test = async (step) => {
     devOnly();
     await start({ quiet: true });
-    await new Promise((resolve) => spawn(process.execPath, ['test.js', step || 'all'], {
+    // `test tv`: the Samsung TV build's smoke test (tools/ui-test/tv.js)
+    await new Promise((resolve) => spawn(process.execPath, step === 'tv' ? ['tv.js'] : ['test.js', step || 'all'], {
         cwd: path.join(P.ROOT, 'tools', 'ui-test'), stdio: 'inherit',
     }).on('exit', resolve));
 };
@@ -356,6 +362,7 @@ const COMMANDS = {
     launch, vanilla, enable, disable, daemon, start, stop,
     restart: async () => { await stop({ quiet: true }); await start(); },
     logs, shortcut, setup, uninstall, halt, build, apply, test, patch, restore,
+    tv: (...a) => require('./tv')(...a),
     status: async () => {
         console.log(`Stremio: ${patcher.status()}`);
         if (!await serverUp()) return console.log('Server: not running (stremio-plus start)');

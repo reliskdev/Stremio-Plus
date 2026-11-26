@@ -113,6 +113,23 @@ pnpm install && ../bin/stremio-plus apply
 Mod code lives in `web/src/rt` and `web/src/mods`; edits to upstream files are small and tagged `[rt-mod]` / `[mods]`
 so rebase conflicts are easy to find (`git grep -n "\[rt-mod\]\|\[mods\]"`).
 
+## Samsung TV
+
+A separate Stremio+ app for Samsung TVs (Tizen), built from the same fork. The UI is packaged inside the app (nothing
+is hosted); the TV uses this Mac over the LAN for the Stremio+ addon server (Rotten Tomatoes, subtitle sync, seek
+previews, skip intro) and Stremio's streaming server (torrents). Video plays in the TV's own player (AVPlay).
+
+```bash
+bin/stremio-plus tv doctor               # what's missing: Java, Tizen CLI, Samsung certificate, TV developer mode
+bin/stremio-plus tv build                # web/build-tizen + dist/tv/StremioPlus.wgt, this Mac's LAN IP baked in
+bin/stremio-plus tv install <tv-ip>  # sign with the Samsung certificate, install, open
+bin/stremio-plus test tv                 # headless smoke test of the TV build (Tizen UA, remote keys)
+```
+
+After pulling a new upstream Stremio into `web/` (see below), `tv build` + `tv install` updates the TV app too.
+The Mac's address can be changed on the TV in Settings → Mods → TV. Remote: arrows/OK navigate, Back goes back
+(closes menus first, exits on the Board), play/pause/stop/fast-forward/rewind work in the player.
+
 ## Caveats
 
 Rotten Tomatoes has no public API; the addon reads the JSON behind rottentomatoes.com/browse and scrapes title
