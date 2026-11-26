@@ -34,7 +34,7 @@ const server = http.createServer((req, res) => {
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'stremio-plus-tv-test-'));
     const browser = await puppeteer.launch({
         executablePath: process.env.BROWSER_PATH || '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
-        headless: 'new',
+        headless: process.env.HEADLESS === 'old' ? true : 'new', // HEADLESS=old for a Chromium 69 build (the TV's engine)
         userDataDir: profile,
         args: ['--window-size=1920,1080', '--no-first-run'],
         defaultViewport: { width: 1920, height: 1080, deviceScaleFactor: 1 },
@@ -198,9 +198,25 @@ const server = http.createServer((req, res) => {
     await sleep(9000);
     const rtRow = await page.evaluate(() => /RT ·|Rotten|Certified Fresh/i.test(document.body.innerText));
     report('RT addon rows load from the TV service', installed && rtRow, installed ? '' : 'no Install button');
-    const rt = await page.evaluate(() => fetch('http://127.0.0.1:7010/api/card/tt15239678?type=movie').then((r) => r.json()).then((j) => j.tomato).catch(() => null));
+    const rt = await page.evaluate(() => Promise.race([
+        fetch('http://127.0.0.1:7010/api/card/tt15239678?type=movie').then((r) => r.json()).then((j) => j.tomato).catch(() => null),
+        new Promise((r) => setTimeout(() => r('timeout'), 30000)),
+    ]));
     report('RT scores from the TV service', typeof rt === 'number', String(rt));
     await shot('05-board-rt');
+
+    // Details page (series) with the RT panel: on Chromium 69 (no flex gap / aspect-ratio) it collapsed
+    await page.evaluate(() => { location.hash = '#/detail/series/tt0903747'; });
+    await sleep(10000);
+    const details = await page.evaluate(() => {
+        const h = (sel) => { const el = document.querySelector(sel); return el ? Math.round(el.getBoundingClientRect().height) : -1; };
+        const panel = document.querySelector('[class*="rt-panel"]');
+        const kids = panel ? Array.from(panel.children).map((c) => Math.round(c.getBoundingClientRect().height)) : [];
+        const gaps = panel ? Array.from(panel.children).slice(1).map((c, i) => Math.round(c.getBoundingClientRect().top - panel.children[i].getBoundingClientRect().bottom)) : [];
+        return { panel: h('[class*="rt-panel"]'), trailer: h('[class*="rt-panel"] [class*="trailer"]'), photo: h('[class*="rt-panel"] [class*="photo-"]'), still: h('[class*="still-"]'), kids, gaps, ua: (navigator.userAgent.match(/Chrom(e|ium)\/\d+/) || [navigator.userAgent.slice(0, 40)])[0] };
+    });
+    report('Details: RT panel laid out (trailer / still have height, sections spaced)', details.panel > 300 && details.trailer > 100 && details.gaps.every((g) => g >= 10), JSON.stringify(details));
+    await shot('06-details');
 
     console.log(errors.length ? `${errors.length} page errors:\n  ` + Array.from(new Set(errors)).slice(0, 15).join('\n  ') : 'no page errors');
     await browser.close();
