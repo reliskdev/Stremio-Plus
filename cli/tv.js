@@ -9,7 +9,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn, spawnSync } = require('child_process');
+const { spawn, spawnSync, execFileSync } = require('child_process');
 const P = require('./paths');
 const { readConfig, writeConfig } = require('./util');
 
@@ -55,6 +55,38 @@ const sh = (cmd, args, opts = {}) => new Promise((resolve, reject) => {
     child.on('exit', (code) => (code === 0 ? resolve(out) : reject(new Error(`${path.basename(cmd)} ${args.join(' ')} failed (exit ${code})${out ? '\n' + out.trim() : ''}`))));
 });
 
+// The launch animation the Mac patch rendered from the user's own Stremio (addon/data/splash/<version>/, cli/splash.js)
+// goes into the TV app too: index.html plays splash.mp4 while the service starts. Newest version wins;
+// without one the page shows the symbol.
+const copySplash = () => {
+    const dir = path.join(P.DATA, 'splash');
+    if (!fs.existsSync(dir)) return console.log('no launch animation rendered yet (run `stremio-plus patch` on the Mac); the TV shows the symbol');
+    const versions = fs.readdirSync(dir).filter((v) => fs.existsSync(path.join(dir, v, 'splash.mp4')))
+        .sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+    if (!versions.length) return;
+    const src = path.join(dir, versions[0], 'splash.mp4');
+    const out = path.join(BUILD, 'splash.mp4');
+    // Stremio's render is 2184x1224 High profile: TV hardware decoders are picky, so the package carries a plain
+    // 1920x1080 Main-profile 4:2:0 file (Stremio's own ffmpeg, where available), else the original
+    const ffmpeg = [process.env.STREMIO_PLUS_FFMPEG_DIR && path.join(process.env.STREMIO_PLUS_FFMPEG_DIR, 'ffmpeg'),
+        '/Applications/Stremio.app/Contents/MacOS/ffmpeg', path.join(os.homedir(), 'Applications', 'Stremio.app', 'Contents', 'MacOS', 'ffmpeg')]
+        .find((p) => p && fs.existsSync(p));
+    let encoded = false;
+    if (ffmpeg) {
+        try {
+            execFileSync(ffmpeg, ['-v', 'error', '-y', '-i', src, '-an', '-vf', 'scale=1920:1080:flags=lanczos', '-c:v', 'libx264',
+                '-profile:v', 'main', '-level', '4.0', '-pix_fmt', 'yuv420p', '-preset', 'medium', '-crf', '18', '-movflags', '+faststart', out]);
+            encoded = true;
+        } catch (e) {
+            console.log(`could not re-encode the launch animation (${e.message.split('\n')[0]}); packaging the original`);
+        }
+    }
+    if (!encoded) fs.copyFileSync(src, out);
+    const still = path.join(dir, versions[0], 'splash.jpg');
+    if (fs.existsSync(still)) fs.copyFileSync(still, path.join(BUILD, 'splash.jpg'));
+    console.log(`launch animation from splash/${versions[0]} packaged${encoded ? ' (1080p main profile)' : ''}`);
+};
+
 const stampVersion = () => {
     const file = path.join(BUILD, 'config.xml');
     const version = P.version().replace(/[^0-9.]/g, '') || '0.1.0';
@@ -90,6 +122,7 @@ const build = async () => {
     if (!P.isDevCheckout()) throw new Error('tv build needs a development checkout with web/ (the stremio-web fork)');
     console.log('building the TV app…');
     await webpackRun(P.WEB, ['--mode', 'production', '--env', 'tizen'], { SERVICE_WORKER_DISABLED: 'true' });
+    copySplash();
     console.log('bundling the Stremio+ service for the TV…');
     if (!fs.existsSync(path.join(SERVICE, 'node_modules'))) await sh('npm', ['install', '--no-audit', '--no-fund'], { cwd: SERVICE });
     await webpackRun(SERVICE, ['--mode', 'production']); // → web/build-tizen/service/index.js

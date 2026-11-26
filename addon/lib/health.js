@@ -65,7 +65,7 @@ async function check({ force = false } = {}) {
       return { id, name, ok: false, detail: e.message, ms: Date.now() - t };
     }
   })).then((checks) => {
-    last = { at: Date.now(), ok: checks.every((c) => c.ok), checks };
+    last = { at: Date.now(), ok: checks.every((c) => c.ok), node: process.version, checks }; // node: the TV's runtime is otherwise invisible
     return last;
   }).finally(() => { running = null; });
   return running;

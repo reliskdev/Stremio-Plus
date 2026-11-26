@@ -7,6 +7,32 @@ var fs = require('fs');
 var os = require('os');
 var path = require('path');
 
+// Node 4.0–4.4 (the 2020 TV's runtime): Buffer.from is TypedArray.from there and throws "this is not a typed array."
+// for a string, which broke every POST (JustWatch's GraphQL: logos, service pages, picks). Buffer.alloc /
+// allocUnsafe arrived in 4.5 too.
+(function() {
+    try {
+        var broken = false;
+        try { Buffer.from('a'); } catch (e) { broken = true; }
+        var define = function(name, fn) {
+            try { Object.defineProperty(Buffer, name, { value: fn, writable: true, configurable: true }); } catch (e) { Buffer[name] = fn; }
+        };
+        if (broken || typeof Buffer.from !== 'function') {
+            define('from', function(value, encodingOrOffset, length) {
+                if (typeof value === 'string') return new Buffer(value, encodingOrOffset);
+                if (typeof ArrayBuffer !== 'undefined' && value instanceof ArrayBuffer) return new Buffer(new Uint8Array(value, encodingOrOffset || 0, length));
+                return new Buffer(value);
+            });
+        }
+        if (typeof Buffer.alloc !== 'function') {
+            define('alloc', function(size, fill) { var b = new Buffer(size); b.fill(fill === undefined ? 0 : fill); return b; });
+        }
+        if (typeof Buffer.allocUnsafe !== 'function') define('allocUnsafe', function(size) { return new Buffer(size); });
+    } catch (e) {
+        console.error('[stremio+ service] Buffer shim failed', e);
+    }
+})();
+
 // Older Node: no global fetch (18), no recursive mkdir (10.12)
 if (typeof global.fetch !== 'function') {
     var nodeFetch = require('node-fetch');
