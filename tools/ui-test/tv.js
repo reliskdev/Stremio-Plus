@@ -89,17 +89,70 @@ const server = http.createServer((req, res) => {
     const svc = await page.evaluate(() => fetch('http://127.0.0.1:7010/manifest.json').then((r) => r.json()).then((m) => m.id).catch((e) => String(e)));
     report('TV service answers on 127.0.0.1:7010', svc === 'community.rottentomatoes.picks', svc);
 
-    // D-pad: spatial navigation moves focus
+    // D-pad: the first press focuses something on screen
     await page.keyboard.press('ArrowDown');
-    await sleep(400);
-    await page.keyboard.press('ArrowRight');
     await sleep(400);
     const focused = await page.evaluate(() => {
         const el = document.activeElement;
         return el && el !== document.body ? (el.getAttribute('title') || el.textContent || el.className).toString().slice(0, 60) : null;
     });
     report('arrow keys move focus', !!focused, focused || 'nothing focused');
+
+    // TV sizing, picker navigation (one card per press, view follows), Left into the nav column, no server warning
+    const sizing = await page.evaluate(() => ({
+        root: getComputedStyle(document.documentElement).fontSize,
+        card: (document.querySelector('[class*="board-row-poster"] [class*="meta-item-container"]') || {}).getBoundingClientRect?.().width || 0,
+        warning: !!document.querySelector('[class*="board-warning-container"]'),
+        polyfill: typeof window.__spatialNavigation__ !== 'undefined',
+    }));
+    report('TV root font size 20px', sizing.root === '20px', sizing.root);
+    report('Board posters at least 300px wide', sizing.card >= 300, Math.round(sizing.card) + 'px');
+    report('no streaming server warning on the TV', !sizing.warning);
+    report('spatial-navigation polyfill not loaded', !sizing.polyfill);
+
+    const card = (n) => page.evaluate((n) => {
+        const links = Array.from(document.querySelectorAll('[class*="board-row-poster"] [class*="meta-item-link"]'));
+        const el = links[n];
+        if (el) el.focus();
+        return !!el;
+    }, n);
+    const where = () => page.evaluate(() => {
+        const el = document.activeElement;
+        if (!el || el === document.body) return null;
+        const item = el.closest('[class*="meta-item-container"]');
+        const row = el.closest('[class*="meta-row-container"]');
+        const items = row ? Array.from(row.querySelectorAll('[class*="meta-item-container"]')) : [];
+        const rows = Array.from(document.querySelectorAll('[class*="meta-row-container"]'));
+        const r = el.getBoundingClientRect();
+        return {
+            nav: !!el.closest('nav'),
+            item: item ? items.indexOf(item) : -1,
+            row: row ? rows.indexOf(row) : -1,
+            onScreen: r.left >= 0 && r.right <= window.innerWidth && r.top >= 0 && r.bottom <= window.innerHeight,
+            scrollLeft: row ? (row.querySelector('[class*="meta-items-container"]') || {}).scrollLeft : 0,
+        };
+    });
+    await card(0);
+    const start = await where();
+    await page.keyboard.press('ArrowRight');
+    await sleep(300);
+    const right = await where();
+    report('Right moves to the next card in the row', right && start && right.row === start.row && right.item === start.item + 1, JSON.stringify(right));
+    // walk to the row's edge: the row must scroll so the focused card stays on screen
+    for (let i = 0; i < 7; i++) { await page.keyboard.press('ArrowRight'); await sleep(150); }
+    const far = await where();
+    report('view follows focus along the row', far && far.item === start.item + 8 && far.onScreen && far.scrollLeft > 0, JSON.stringify(far));
+    await page.keyboard.press('ArrowDown');
+    await sleep(300);
+    const down = await where();
+    report('Down moves to the row below', down && down.row === far.row + 1 && down.onScreen, JSON.stringify(down));
     await shot('02-focus');
+    await card(0);
+    await page.keyboard.press('ArrowLeft');
+    await sleep(300);
+    const left = await where();
+    report('Left from the first card enters the nav column', left && left.nav, JSON.stringify(left));
+    await shot('02b-nav-focus');
 
     // Back from a page goes back; Back at the Board exits
     await page.evaluate(() => { location.hash = '#/settings'; });
