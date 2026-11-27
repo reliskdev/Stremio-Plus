@@ -28,7 +28,8 @@ const PLUS = `M${C - T / 2},${C - L / 2 + R} q0,-${R} ${R},-${R} h${T - 2 * R} q
     + `q0,${R} -${R},${R} h-${T - 2 * R} q-${R},0 -${R},-${R} V${C + T / 2} H${C - L / 2 + R} q-${R},0 -${R},-${R} `
     + `v-${T - 2 * R} q0,-${R} ${R},-${R} H${C - T / 2} Z`;
 
-const svg = (scale, opacity, rotate) => `<svg xmlns="http://www.w3.org/2000/svg" width="${BOX}" height="${BOX}">
+// solid: plain white (the app icons, whose triangle is solid too) instead of the video's dot pattern.
+const svg = (scale, opacity, rotate, solid = false) => `<svg xmlns="http://www.w3.org/2000/svg" width="${BOX}" height="${BOX}">
 <defs>
   <pattern id="dots" width="11" height="11" patternUnits="userSpaceOnUse" x="${C}" y="${C}">
     <circle cx="5.5" cy="5.5" r="4.4" fill="#fff"/>
@@ -36,8 +37,8 @@ const svg = (scale, opacity, rotate) => `<svg xmlns="http://www.w3.org/2000/svg"
   <clipPath id="plus"><path d="${PLUS}"/></clipPath>
 </defs>
 <g opacity="${opacity}" transform="translate(${C} ${C}) rotate(${rotate}) scale(${scale}) translate(${-C} ${-C})">
-  <path d="${PLUS}" fill="#2a0d6b" opacity="0.55"/>
-  <rect width="${BOX}" height="${BOX}" fill="url(#dots)" clip-path="url(#plus)"/>
+${solid ? `  <path d="${PLUS}" fill="#fff"/>` : `  <path d="${PLUS}" fill="#2a0d6b" opacity="0.55"/>
+  <rect width="${BOX}" height="${BOX}" fill="url(#dots)" clip-path="url(#plus)"/>`}
 </g>
 </svg>`;
 
@@ -74,4 +75,5 @@ const render = async ({ ffmpeg, srcVideo, srcImage, outDir }) => {
     return { video, image };
 };
 
-module.exports = { render };
+// The plus alone (tools/brand/render.js draws the same mark on the app icons).
+module.exports = { render, plusSvg: svg, PLUS_BOX: BOX, PLUS_SPAN: L, HUE };
