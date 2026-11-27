@@ -147,6 +147,25 @@ const server = http.createServer((req, res) => {
     const down = await where();
     report('Down moves to the row below', down && down.row === far.row + 1 && down.onScreen, JSON.stringify(down));
     await shot('02-focus');
+    // the focused row sits at one height (its title a quarter down the screen); the page slides under it
+    const rowTop = () => page.evaluate(() => {
+        const row = document.activeElement && document.activeElement.closest('[class*="meta-row-container"], [class*="scroll-row"]');
+        return row ? Math.round(row.getBoundingClientRect().top) : null;
+    });
+    const y1 = await rowTop();
+    await page.keyboard.press('ArrowDown');
+    await sleep(500);
+    const y2 = await rowTop();
+    await page.keyboard.press('ArrowDown');
+    await sleep(500);
+    const y3 = await rowTop();
+    // a quarter of the page scroller (it starts under the nav bar when there is no Spotlight)
+    const anchor = await page.evaluate(() => {
+        const c = document.querySelector('[class*="board-content"]:not([class*="board-content-container"])').getBoundingClientRect();
+        return Math.round(c.top + c.height * 0.25);
+    });
+    report('focused row stays at the same height across rows (title a quarter down the scroller)', y1 !== null && Math.abs(y1 - y2) <= 2 && Math.abs(y2 - y3) <= 2 && Math.abs(y2 - anchor) <= 4, `${y1} / ${y2} / ${y3}, anchor ${anchor}`);
+    await shot('02c-row-anchor');
     await card(0);
     await page.keyboard.press('ArrowLeft');
     await sleep(300);
