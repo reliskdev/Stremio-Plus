@@ -170,6 +170,9 @@ const json = (url) => new Promise((res, rej) => http.get(url, (r) => { let s = '
         Array.from(byName.entries()).sort((a, b) => b[1] - a[1]).slice(0, 22).forEach(([k, v]) => console.log(`  ${(v / 1000).toFixed(0).padStart(5)} ms  x${String(counts.get(k)).padStart(4)}  ${k}`));
         const paints = ev.filter((e) => e.name === 'Paint' && e.args && e.args.data && e.args.data.clip).map((e) => { const c = e.args.data.clip; return `${Math.round(c[2] - c[0])}x${Math.round(c[5] - c[1])}:${Math.round(e.dur / 1000)}ms`; });
         console.log('paints (w x h : ms):', paints.slice(0, 20).join(' '));
+        const t0 = Math.min(...ev.filter((e) => e.name === 'EventDispatch' && e.args && e.args.data && e.args.data.type === 'keydown').map((e) => e.ts));
+        console.log('long events after the keydown (ms after key : dur : name/type):');
+        ev.filter((e) => e.ph === 'X' && e.dur > 8000 && e.ts >= t0 - 1000).sort((a, b) => a.ts - b.ts).slice(0, 30).forEach((e) => console.log(`  ${String(Math.round((e.ts - t0) / 1000)).padStart(5)} : ${String(Math.round(e.dur / 1000)).padStart(4)} ms : ${e.name}${e.args && e.args.data && e.args.data.type ? '/' + e.args.data.type : ''}${e.args && e.args.data && e.args.data.functionName ? ' ' + e.args.data.functionName : ''}`));
         const decodes = ev.filter((e) => /Decode|ImageDecode/.test(e.name));
         console.log('image decodes:', decodes.length, 'total', Math.round(decodes.reduce((a, e) => a + (e.dur || 0), 0) / 1000), 'ms');
         const layouts = ev.filter((e) => e.name === 'Layout' && e.args && e.args.beginData).map((e) => `${e.args.beginData.dirtyObjects}/${e.args.beginData.totalObjects}:${Math.round(e.dur / 1000)}ms`);
@@ -185,6 +188,36 @@ const json = (url) => new Promise((res, rej) => http.get(url, (r) => { let s = '
         console.log('boot marks (ms since navigation):', Object.entries(marks).map(([k, v]) => `${k} ${Math.round(v)}`).join(', '));
         const rows = await evalJs(`(function(){ return { rows: document.querySelectorAll('[class*="meta-row-container"]').length, placeholders: document.querySelectorAll('[class*="meta-row-container"] [class*="meta-item-placeholder"], [class*="skeleton"]').length, errors: Array.prototype.filter.call(document.querySelectorAll('[class*="message-container"]'), function (e) { return e.textContent; }).length, service: window.__spServiceLaunch }; })()`);
         console.log('now:', JSON.stringify(rows));
+    }
+
+    if (what === 'walk') {
+        // 8 Downs 900 ms apart with continuous rAF sampling: per press, when the scroll started, how long it ran, the
+        // worst frame during it and the worst frame in the 500 ms after it (new rows / posters arriving)
+        await evalJs(`(function(){ var a = document.querySelector('[class*="board-row-poster"] [class*="meta-item-link"], [class*="meta-item-link"]'); if (a) a.focus(); return !!a; })()`);
+        await sleep(500);
+        console.log('spotlight:', await evalJs(`!!document.querySelector('[class*="board-spotlight"]')`), 'rows:', await evalJs(`document.querySelectorAll('[class*="meta-row-container"], [class*="scroll-row"]').length`), 'imgs:', await evalJs(`document.images.length`));
+        await evalJs(`window.__frames = []; window.__stop = false; window.__keys = []; (function tick(){ var sc = document.querySelector('[class*="board-content"]:not([class*="board-content-container"])'); window.__frames.push([performance.now(), sc ? sc.scrollTop : -1]); if (!window.__stop) requestAnimationFrame(tick); })(); 'sampling'`);
+        for (let i = 0; i < 8; i++) {
+            await evalJs('window.__keys.push(performance.now())');
+            await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', windowsVirtualKeyCode: 40, nativeVirtualKeyCode: 40, key: 'ArrowDown', code: 'ArrowDown' });
+            await send('Input.dispatchKeyEvent', { type: 'keyUp', windowsVirtualKeyCode: 40, nativeVirtualKeyCode: 40, key: 'ArrowDown', code: 'ArrowDown' });
+            await sleep(900);
+        }
+        await sleep(600);
+        await evalJs('window.__stop = true');
+        const frames = await evalJs('window.__frames');
+        const keys = await evalJs('window.__keys');
+        keys.forEach((k, i) => {
+            const end = keys[i + 1] || k + 1500;
+            const idx = frames.map((f, j) => j).filter((j) => frames[j][0] >= k && frames[j][0] < end);
+            const gaps = idx.slice(1).map((j) => frames[j][0] - frames[j - 1][0]);
+            const moving = idx.filter((j, n) => n > 0 && frames[j][1] !== frames[idx[n - 1]][1]);
+            const start = moving.length ? frames[moving[0]][0] - k : null;
+            const endMove = moving.length ? frames[moving[moving.length - 1]][0] - k : null;
+            const during = gaps.filter((g, n) => moving.length && frames[idx[n + 1]][0] <= frames[moving[moving.length - 1]][0] + 20);
+            const after = gaps.filter((g, n) => moving.length && frames[idx[n + 1]][0] > frames[moving[moving.length - 1]][0] + 20);
+            console.log(`Down ${i + 1}: scroll ${start === null ? 'none' : Math.round(start) + ' ms after key, ' + Math.round(endMove - start) + ' ms long'}; worst frame during ${during.length ? Math.round(Math.max(...during)) : '-'} ms, after ${after.length ? Math.round(Math.max(...after)) : '-'} ms; frames > 40 ms: ${gaps.filter((g) => g > 40).length}`);
+        });
     }
 
     ws.close();
