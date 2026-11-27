@@ -52,7 +52,7 @@ const json = (url) => new Promise((res, rej) => http.get(url, (r) => { let s = '
             };
         })()`;
         await sleep(500);
-        try { await evalJs(`fetch('http://127.0.0.1:7010/api/health').then(function(r){ window.__svc = performance.now(); }).catch(function(){ window.__svc = 'err'; })`); } catch { /* page may still be loading */ }
+        try { await evalJs(`fetch('http://127.0.0.1:7010/manifest.json').then(function(r){ window.__svc = performance.now(); }).catch(function(){ window.__svc = 'err'; })`); } catch { /* page may still be loading */ }
         for (let i = 0; i < 120; i++) {
             let s;
             try { s = await evalJs(probe); } catch (e) { await sleep(250); continue; }
@@ -62,8 +62,8 @@ const json = (url) => new Promise((res, rej) => http.get(url, (r) => { let s = '
             if (!s.splash && stage.react && !stage.splash) { stage.splash = t; console.log(`${t}s  splash gone`); }
             if (s.rows > 0 && !stage.rows) { stage.rows = t; console.log(`${t}s  first rows in the DOM (${s.rows})`); }
             if (s.posters >= 5 && !stage.posters) { stage.posters = t; console.log(`${t}s  5+ posters decoded`); }
-            if (typeof s.service === 'number' && !stage.service) { stage.service = t; console.log(`${t}s  service answered /api/health (${Math.round(s.service)} ms after reload)`); }
-            else if (s.service === 'err' && !stage.service) { stage.service = t; console.log(`${t}s  service NOT answering yet`); try { await evalJs(`fetch('http://127.0.0.1:7010/api/health').then(function(r){ window.__svc = performance.now(); }).catch(function(){ window.__svc = 'err'; })`); } catch { /* */ } delete stage.service; }
+            if (typeof s.service === 'number' && !stage.service) { stage.service = t; console.log(`${t}s  service answered manifest.json (${Math.round(s.service)} ms after reload)`); }
+            else if (s.service === 'err' && !stage.service) { stage.service = t; console.log(`${t}s  service NOT answering yet`); try { await evalJs(`fetch('http://127.0.0.1:7010/manifest.json').then(function(r){ window.__svc = performance.now(); }).catch(function(){ window.__svc = 'err'; })`); } catch { /* */ } delete stage.service; }
             if (stage.splash && stage.posters && stage.service) break;
             await sleep(250);
         }
@@ -217,6 +217,39 @@ const json = (url) => new Promise((res, rej) => http.get(url, (r) => { let s = '
             const during = gaps.filter((g, n) => moving.length && frames[idx[n + 1]][0] <= frames[moving[moving.length - 1]][0] + 20);
             const after = gaps.filter((g, n) => moving.length && frames[idx[n + 1]][0] > frames[moving[moving.length - 1]][0] + 20);
             console.log(`Down ${i + 1}: scroll ${start === null ? 'none' : Math.round(start) + ' ms after key, ' + Math.round(endMove - start) + ' ms long'}; worst frame during ${during.length ? Math.round(Math.max(...during)) : '-'} ms, after ${after.length ? Math.round(Math.max(...after)) : '-'} ms; frames > 40 ms: ${gaps.filter((g) => g > 40).length}`);
+        });
+    }
+
+    if (what === 'resources') {
+        // what the page fetched since navigation (resource timing), biggest first
+        const list = await evalJs(`JSON.stringify(performance.getEntriesByType('resource').map(function (e) { return [e.name.replace(/^file:\\/\\//, '').replace(/^.*\\/scripts\\//, 'scripts/'), Math.round(e.transferSize || e.encodedBodySize || e.decodedBodySize || 0), Math.round(e.startTime), Math.round(e.duration)]; }))`);
+        const rows = JSON.parse(list);
+        console.log('resources:', rows.length);
+        rows.sort((a, b) => a[2] - b[2]).slice(0, 60).forEach((r) => console.log(`  at ${String(r[2]).padStart(6)} ms  ${String(r[3]).padStart(5)} ms  ${String(r[1]).padStart(9)} B  ${r[0].slice(0, 90)}`));
+        console.log('memory:', await evalJs(`performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) + ' MB used of ' + Math.round(performance.memory.jsHeapSizeLimit / 1048576) + ' MB' : 'n/a'`));
+        console.log('dom nodes:', await evalJs('document.getElementsByTagName("*").length'), 'images:', await evalJs('document.images.length'));
+    }
+
+    if (what === 'console') {
+        // reload and print console messages, exceptions and when #app first has content
+        await send('Log.enable');
+        const t0 = Date.now();
+        await send('Page.reload');
+        let reactAt = null;
+        for (let i = 0; i < 80; i++) {
+            await sleep(250);
+            try {
+                const r = await evalJs(`(function(){ var a = document.getElementById('app'); return { react: !!(a && a.children.length), marks: JSON.stringify(window.__spMarks || {}), rows: document.querySelectorAll('[class*="meta-row-container"]').length }; })()`);
+                if (r.react && reactAt === null) { reactAt = Date.now() - t0; console.log(`${(reactAt / 1000).toFixed(1)}s  React content; marks ${r.marks}`); }
+                if (r.rows > 0) { console.log(`${((Date.now() - t0) / 1000).toFixed(1)}s  rows ${r.rows}`); break; }
+            } catch { /* loading */ }
+        }
+        const msgs = events.filter((e) => e.method === 'Runtime.consoleAPICalled' || e.method === 'Runtime.exceptionThrown' || e.method === 'Log.entryAdded');
+        console.log('console / exceptions:', msgs.length);
+        msgs.slice(0, 40).forEach((e) => {
+            if (e.method === 'Runtime.consoleAPICalled') console.log(`  [${e.params.type}] ${e.params.args.map((a) => a.value !== undefined ? String(a.value) : a.description || a.type).join(' ').slice(0, 220)}`);
+            else if (e.method === 'Runtime.exceptionThrown') console.log(`  [exception] ${(e.params.exceptionDetails.exception && e.params.exceptionDetails.exception.description || e.params.exceptionDetails.text || '').slice(0, 300)}`);
+            else console.log(`  [log ${e.params.entry.level}] ${String(e.params.entry.text).slice(0, 200)} ${e.params.entry.url || ''}`);
         });
     }
 
