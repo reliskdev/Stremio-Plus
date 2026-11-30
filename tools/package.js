@@ -47,7 +47,7 @@ copy('shell/chrome.m');
 copy('shaders');
 if (fs.existsSync(path.join(P.ROOT, 'shell', 'build'))) copy('shell/build');
 copy('web/build', 'ui', (src) => !src.endsWith('.map'));
-['package.json', 'README.md', 'install.sh', 'install.ps1'].forEach((f) => copy(f));
+['package.json', 'README.md', 'LICENSE', 'install.sh', 'install.ps1'].forEach((f) => copy(f));
 
 // Make the dylib newer than its source after extraction, so installs never try to recompile it.
 const lib = path.join(STAGE, 'shell', 'build', 'libstremio-plus-chrome.dylib');
