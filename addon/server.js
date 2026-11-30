@@ -102,7 +102,29 @@ async function getSpotlight(cfg) {
     if (movies[i]) out.push(movies[i]);
     if (shows[i] && i < 5) out.push(shows[i]);
   }
-  return out.slice(0, 12);
+  const lead = await spotlightLead();
+  return [...lead, ...out.filter((it) => !lead.some((l) => l.imdb === it.imdb))].slice(0, 12);
+}
+
+// Showcase captures (tools/brand) can open the Spotlight with chosen titles:
+// STREMIO_PLUS_SPOTLIGHT_LEAD=tt0816692,tt0903747:series (type defaults to movie). Unset in normal use.
+async function spotlightLead() {
+  const ids = (process.env.STREMIO_PLUS_SPOTLIGHT_LEAD || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const items = await Promise.all(ids.map(async (entry) => {
+    const [imdb, type = 'movie'] = entry.split(':');
+    if (!/^tt\d+$/.test(imdb)) return null;
+    const r = await resolveRt(imdb, { type }).catch(() => null);
+    const d = r?.details;
+    if (!d) return null;
+    const m = /^(.*?)\s*\((\d{4})\)$/.exec(d.title || '');
+    return {
+      title: m ? m[1] : d.title, type, rtUrl: d.url, mediaUrl: d.url.replace('https://www.rottentomatoes.com', ''),
+      tomato: d.scores?.critics?.score ?? null, tomatoCertified: !!d.scores?.critics?.certified,
+      popcorn: d.scores?.audience?.score ?? null, popcornCertified: !!d.scores?.audience?.certified,
+      dateText: '', imdb, year: m ? Number(m[2]) : undefined,
+    };
+  }));
+  return items.filter(Boolean);
 }
 
 // ---------- Meta building ----------

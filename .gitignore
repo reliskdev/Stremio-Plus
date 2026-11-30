@@ -10,3 +10,9 @@ shell/build/
 
 dist/
 runtime/
+tools/brand/.raw/
+
+# Private working notes (kept local, never published)
+docs/
+CLAUDE.md
+plans/

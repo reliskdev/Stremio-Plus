@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" width="1000" height="1000">
+  <title>Stremio+</title>
+  <defs>
+    <linearGradient id="fill" x1="0" y1="100" x2="0" y2="900" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b440e7"/>
+      <stop offset="0.55" stop-color="#9a3bf0"/>
+      <stop offset="1" stop-color="#572cfa"/>
+    </linearGradient>
+    <clipPath id="diamond">
+      <rect x="217" y="217" width="566" height="566" rx="62" transform="rotate(45 500 500)"/>
+    </clipPath>
+  </defs>
+  <rect width="1000" height="1000" fill="url(#fill)" clip-path="url(#diamond)"/>
+  <path d="M451,376 L451,624 L633,500 Z" fill="#fff" stroke="#fff" stroke-width="30" stroke-linejoin="round"/>
+  <path transform="translate(652 48)" fill="#fff" d="M123,81 q0,-14 14,-14 h26 q14,0 14,14 V123 H219 q14,0 14,14 v26 q0,14 -14,14 H177 V219 q0,14 -14,14 h-26 q-14,0 -14,-14 V177 H81 q-14,0 -14,-14 v-26 q0,-14 14,-14 H123 Z"/>
+</svg>

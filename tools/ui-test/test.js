@@ -1,5 +1,5 @@
 // UI test harness: drives the modded Stremio UI (http://127.0.0.1:7011) in headless Brave and saves screenshots to ./shots.
-// Usage: node test.js [all|install|board|discover|details|interact|flix|episode|player|tooltip|episodes|mods|motion|recs|services|scores|heatmap|random|upnext]  (or: bin/stremio-plus test <step>)
+// Usage: node test.js [all|install|board|discover|details|interact|flix|episode|player|tooltip|episodes|mods|motion|recs|services|scores|heatmap|random|upnext|intro|chrome]  (or: bin/stremio-plus test <step>)
 const puppeteer = require('puppeteer-core');
 const path = require('path');
 
@@ -530,6 +530,50 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (const t of ['S1 E1', 'S1 E2', 'S1 E3']) await cells(t);
     await sleep(1500);
     console.log('after untick:', await page.evaluate(() => document.querySelector('[data-episode-ratings] [class*=progress]')?.innerText));
+  }
+
+  if (step === 'chrome') {
+    // Transparent header (+ button backing once scrolled), Spotlight art to the top edge, rows to the window edge,
+    // service banner fade, Details padding + coloured Resume, Search tab + search page.
+    const backing = () => page.evaluate(() => { const b = document.querySelector('nav[data-chrome-bar] [class*=button-container]'); return b ? getComputedStyle(b).backgroundColor : '-'; });
+    const scroll = (sel, y) => page.evaluate((sel, y) => { const c = [...document.querySelectorAll(sel)].find((e) => e.scrollHeight > e.clientHeight + 20); if (!c) return; c.scrollTop = y === 'end' ? c.scrollHeight : y; c.dispatchEvent(new Event('scroll')); }, sel, y);
+    await page.goto(UI + '#/', { waitUntil: 'networkidle2' });
+    await sleep(9000);
+    console.log('board top backing:', await backing());
+    await shot('61a-board-top');
+    await scroll('[class*=board-content]', 700);
+    await sleep(1200);
+    console.log('board scrolled backing:', await backing());
+    await shot('61b-board-scrolled');
+    await page.goto(UI + '#/service/netflix', { waitUntil: 'networkidle2' });
+    await sleep(8000);
+    await shot('61c-service-top');
+    await scroll('[class*=service-content]', 520);
+    await sleep(1200);
+    await shot('61d-service-scrolled');
+    console.log('track right edge:', await page.evaluate(() => { const t = document.querySelector('[class*=service-content] [class*=track]'); return Math.round(t.getBoundingClientRect().right) + ' / ' + innerWidth; }));
+    await page.goto(UI + '#/detail/series/tt2861424', { waitUntil: 'networkidle2' });
+    await sleep(8000);
+    await scroll('[class*=hero]', 'end');
+    await sleep(800);
+    console.log('play button:', await page.evaluate(() => { const b = document.querySelector('[class*=play-button]'); if (!b) return '-'; const r = b.getBoundingClientRect(); return getComputedStyle(b).backgroundColor + ' bottom gap ' + Math.round(innerHeight - r.bottom) + 'px'; }));
+    await shot('61e-details');
+    await page.goto(UI + '#/', { waitUntil: 'networkidle2' });
+    await sleep(3000);
+    await page.evaluate(() => document.querySelector('a[href="#/search"]')?.click());
+    await sleep(1500);
+    console.log('search route:', await page.evaluate(() => location.hash), 'focused input:', await page.evaluate(() => document.activeElement?.tagName));
+    await shot('61f0-search-empty');
+    console.log('tab order:', await page.evaluate(() => [...document.querySelectorAll('nav a[href^="#/"]')].slice(0, 3).map((a) => a.getAttribute('href')).join(' ')));
+    await page.keyboard.type('severance', { delay: 60 });
+    await sleep(4000);
+    console.log('live search hash:', await page.evaluate(() => decodeURIComponent(location.hash)));
+    await shot('61f-search');
+    await page.mouse.move(800, 600);
+    await scroll('[class*=search-content]', 300);
+    await sleep(1000);
+    console.log('search scrolled backing:', await backing(), 'field top:', await page.evaluate(() => Math.round(document.querySelector('nav [class*=search-bar-container]').getBoundingClientRect().top)));
+    await shot('61g-search-scrolled');
   }
 
   if (step === 'all' || step === 'upnext') {

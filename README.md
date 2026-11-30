@@ -1,23 +1,64 @@
-# Stremio+
+<p align="center">
+  <img src=".github/media/banner.png" alt="Stremio+: Stremio, plus everything you check before you press play." width="100%">
+</p>
 
-A Spicetify-style mod of Stremio for macOS and Windows (Linux: experimental). The official Stremio app is left untouched; it is launched with
-`--webui-url` pointing at a locally built, modified copy of [stremio-web](https://github.com/Stremio/stremio-web).
-Torrent streaming, addons, library and account sync work exactly as in stock Stremio.
+<p align="center">
+  <a href="https://github.com/reliskdev/Stremio-Plus/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/reliskdev/Stremio-Plus?style=flat-square&color=8a3cf0&label=release"></a>
+  <img alt="macOS" src="https://img.shields.io/badge/macOS-supported-8a3cf0?style=flat-square&logo=apple&logoColor=white">
+  <img alt="Windows and Linux" src="https://img.shields.io/badge/Windows%20%C2%B7%20Linux-beta-555?style=flat-square">
+  <a href="https://github.com/reliskdev/Stremio-Plus/stargazers"><img alt="Stars" src="https://img.shields.io/github/stars/reliskdev/Stremio-Plus?style=flat-square&color=555"></a>
+</p>
 
-What it adds:
+**Stremio+** is a mod for the Stremio desktop app, in the spirit of Spicetify for Spotify. It adds Rotten Tomatoes
+scores, trailers, episode ratings, where to watch, streaming service pages and a sharper player, and it looks like
+Stremio shipped them itself. Your addons, library, account and streaming work exactly as before, and one command puts
+stock Stremio back.
 
-- **Rotten Tomatoes**: Tomatometer + Popcornmeter, critics consensus, trailer, photos and cast in the Discover
-  preview and the Details page, for any title (not just RT catalogs).
-- **Board Spotlight** fed by a curated RT catalog, with score pills and the trailer playing behind the hero.
-- **Clean poster grids**: no titles under posters; name and scores on hover.
-- **Settings → Mods**: toggle each mod, pick an accent colour.
-- **RT addon** (works in stock Stremio too): Popular / Certified Fresh / New & Fresh / per-streaming-service rows,
-  posters with score badges, configure page.
+<p align="center">
+  <img src=".github/media/clips/hero.webp" alt="The Board: Spotlight with Rotten Tomatoes scores and the trailer playing behind it" width="100%">
+</p>
+
+## What you get
+
+### Scores where you decide
+Tomatometer and Popcornmeter on every title, with Certified Fresh and Verified Hot marks, the critics consensus, what
+audiences say, the trailer, photos and cast. Hover any poster for its scores and awards, no click needed.
+
+<p align="center">
+  <img src=".github/media/details.webp" alt="Details page with the Rotten Tomatoes panel" width="49%">
+  <img src=".github/media/clips/hover.webp" alt="Hovering posters shows the Tomatometer, Popcornmeter and awards" width="49%">
+</p>
+
+### Every episode, rated
+A season by episode grid of IMDb and SeriesGraph community ratings for any show, with your watched episodes ticked.
+Jump straight to an episode, or let "Random great episode" pick a classic you haven't seen.
+
+<p align="center">
+  <img src=".github/media/clips/ratings.webp" alt="Episode ratings grid for a whole series" width="100%">
+</p>
+
+### Where to watch and what to watch next
+See which of your services carry a title before you go looking. A page for every major streaming service shows this
+week's top movies and shows, what's trending and what's new. "Picked for you" rows learn from your library and your
+thumbs up or down.
+
+<p align="center">
+  <img src=".github/media/service-page.webp" alt="Netflix service page with this week's top titles" width="49%">
+  <img src=".github/media/services-row.webp" alt="Streaming services row on the Board" width="49%">
+</p>
+
+### A sharper player (macOS)
+- **Sync subtitles** to the dialogue in one click, even when the frame rate is off.
+- **Skip intro**, learned from the audio of the episodes you watch.
+- **Seek bar previews**: a frame of the video above the time as you scrub.
+- **Sharper scaling, debanding and HDR tone mapping** through Stremio's own player, plus night mode and dialogue boost.
+- **Up next** cards with the episode's rating, or a similar movie when the credits roll.
+- **Now Playing** in Control Center and on your media keys, with the episode's artwork.
 
 ## Install
 
-You need the official [Stremio](https://www.stremio.com/downloads) app (Stremio 5 on Windows). Node.js 20+ is used
-if you have it; otherwise the installer downloads a private copy just for Stremio+. Running the installer again updates
+You need the official [Stremio](https://www.stremio.com/downloads) app (Stremio 5 on Windows). Node.js 20+ is used if
+you have it; otherwise the installer downloads a private copy just for Stremio+. Running the installer again updates
 Stremio+ and keeps your caches.
 
 **macOS / Linux** (Terminal):
@@ -32,107 +73,55 @@ curl -fsSL https://raw.githubusercontent.com/reliskdev/Stremio-Plus/main/install
 irm https://raw.githubusercontent.com/reliskdev/Stremio-Plus/main/install.ps1 | iex
 ```
 
-Then open **Stremio+** (macOS: ~/Applications / Spotlight · Windows: desktop and Start menu · Linux: app menu).
-First run: log in to your Stremio account once (the modded UI has its own storage), and add the Rotten Tomatoes
-addon from http://127.0.0.1:7010/configure.
+Then open Stremio as usual (on Windows and Linux: the **Stremio+** shortcut). The first time, log in to your Stremio
+account once and add the Rotten Tomatoes addon from http://127.0.0.1:7010/configure.
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
+| Status | supported | beta | beta |
 | Installs to | `~/.stremio-plus` | `%LOCALAPPDATA%\Stremio-Plus` | `~/.local/share/stremio-plus` |
-| Launcher | `~/Applications/Stremio+.app` | Start menu + desktop shortcut | `stremio-plus.desktop` |
-| Login agent (`enable`) | LaunchAgent | Startup folder shortcut | XDG autostart |
-| Transparent title bar, Now Playing | yes | no | no |
+| Opens with | Stremio itself (patched, restorable) | Stremio+ shortcut | Stremio+ shortcut |
+| Transparent title bar, player upgrades, Now Playing | yes | no | no |
 
 ## Everyday use
 
 ```bash
-stremio-plus launch     # same as opening the Stremio+ launcher
+stremio-plus status     # what's installed, patched and running, plus a health check of the data sources
 stremio-plus vanilla    # back to stock Stremio (until the next launch)
-stremio-plus enable     # login agent: server always on, Stremio always opens modded (disable: undo)
+stremio-plus restore    # macOS: undo the patch, Apple's signature comes back
 stremio-plus logs       # follow the server log
-stremio-plus uninstall  # remove the launcher, agent and the installed files
+stremio-plus uninstall  # remove everything Stremio+ installed
 ```
 
-## Layout
+## How it works
 
-```
-stremio-plus/
-├── bin/                    CLI wrappers: stremio-plus (macOS/Linux), stremio-plus.cmd + hidden.vbs (Windows)
-├── cli/                    the CLI (Node): index.js commands · platform/{darwin,win32,linux}.js per-OS launching,
-│                           login agent and launcher shortcuts
-├── addon/                  Node server: RT Stremio addon on :7010 + serves the modded UI on :7011
-│   ├── server.js           manifest, catalogs, /api/rt/:imdb, posters, configure page, UI static host
-│   ├── lib/                rt.js (browse API) · details.js (title page scraper) · match.js (RT → IMDb)
-│   │                       enrich.js (Cinemeta art/trailers) · poster.js (badge posters) · config.js
-│   ├── public/             addon configure page
-│   └── data/               caches (gitignored)
-├── web/                    stremio-web fork (own git repo, branch `rt-mod`, remote `upstream`); not in this repo
-│   └── src/
-│       ├── rt/             Rotten Tomatoes mod components (RtPanel, Spotlight extras, data hook)
-│       ├── mods/           mod framework (settings store) + optional wide rows (FlixRow)
-│       └── …               small hooks into Board, Discover, Details, MetaItem, Settings (marked [rt-mod] / [mods])
-├── shell/chrome.m          macOS window chrome + Now Playing dylib (injected with DYLD_INSERT_LIBRARIES)
-├── install.sh / install.ps1  installers (download the latest release)
-├── tools/package.js        builds the release tarball (dist/stremio-plus.tar.gz)
-├── tools/ui-test/          headless Brave screenshot harness (puppeteer-core)
-├── PRODUCT.md / DESIGN.md  design context: "Stremio+", native Stremio styling, no AI-slop UI
-```
-
-## Development
-
-A development checkout has the stremio-web fork in `web/`; the CLI then also offers `build`, `apply` and `test`.
-
-```bash
-cd addon && npm install
-cd ../tools/ui-test && npm install
-cd .. && bin/stremio-plus apply && bin/stremio-plus shortcut
-
-bin/stremio-plus apply             # after editing web/src: rebuild + restart server + relaunch Stremio
-bin/stremio-plus test discover     # screenshots → tools/ui-test/shots/ (BROWSER_PATH overrides the Brave path)
-```
-
-
-## Releasing
-
-```bash
-# bump "version" in package.json, then:
-node tools/package.js --release    # builds the UI, a universal macOS dylib, dist/stremio-plus.tar.gz,
-                                   # and creates the GitHub release (needs `gh auth login`)
-```
-
-Without `--release` it only builds the tarball; upload it to a GitHub release as `stremio-plus.tar.gz`. Build releases
-on a Mac so the prebuilt window-chrome dylib is included (installs never need Xcode).
-
-## Updating to a new Stremio release
-
-```bash
-cd web && git fetch upstream && git rebase upstream/development   # or the release tag
-pnpm install && ../bin/stremio-plus apply
-```
-
-Mod code lives in `web/src/rt` and `web/src/mods`; edits to upstream files are small and tagged `[rt-mod]` / `[mods]`
-so rebase conflicts are easy to find (`git grep -n "\[rt-mod\]\|\[mods\]"`).
+Stremio's desktop app shows its interface from a web page. Stremio+ runs a small local server that serves a modified
+copy of [stremio-web](https://github.com/Stremio/stremio-web) next to a Rotten Tomatoes addon. On macOS it patches
+Stremio so every launch (Dock, Spotlight, links) opens that copy, keeping backups so `restore` returns the original app.
+On Windows and Linux the shortcut starts Stremio pointed at it. The addon also works in stock Stremio on any device.
 
 ## Samsung TV
 
-A separate Stremio+ app for Samsung TVs (Tizen), built from the same fork, that runs on its own: the UI is packaged
-inside the app (nothing hosted) and the Stremio+ server (Rotten Tomatoes, recommendations, where to watch, episode
-ratings) runs on the TV as a background service. Video plays in the TV's own player (AVPlay). Subtitle sync, seek
-previews and skip intro need ffmpeg and stay Mac-only. Torrents need debrid, or a streaming server on a computer
-(Settings → Streaming), like the official TV app.
+A Stremio+ app for Samsung TVs is in progress.
+
+## Development
 
 ```bash
-bin/stremio-plus tv doctor               # what's missing: Java, Tizen CLI, Samsung certificate, TV developer mode
-bin/stremio-plus tv build                # dist/tv/StremioPlus.wgt (UI + service)
-bin/stremio-plus tv install <tv-ip>  # sign with the Samsung certificate, install, open
-bin/stremio-plus test tv                 # headless smoke test of the TV build against its own service
+cd addon && npm install
+bin/stremio-plus apply             # rebuild the UI, restart the server, relaunch Stremio
+bin/stremio-plus test board        # headless screenshots of the UI → tools/ui-test/shots/
+node tools/package.js --release    # release tarball (+ GitHub release)
 ```
 
-A computer is only needed to build and install it. After pulling a new upstream Stremio into `web/` (see below),
-`tv build` + `tv install` updates the TV app too. Remote: arrows/OK navigate, Back goes back (closes menus first, exits
-on the Board), play/pause/stop/fast-forward/rewind work in the player.
+A development checkout keeps the stremio-web fork in `web/`, with mod code in `web/src/rt` and `web/src/mods` and
+small edits to upstream files tagged `[rt-mod]` / `[mods]`, so updating to a new Stremio release is a rebase.
 
 ## Caveats
 
-Rotten Tomatoes has no public API; the addon reads the JSON behind rottentomatoes.com/browse and scrapes title
-pages. It can break if RT changes its site. Personal use only.
+Rotten Tomatoes has no public API: the addon reads the data behind rottentomatoes.com and can break if the site
+changes. Stremio+ is an unofficial fan project, not affiliated with Stremio, Rotten Tomatoes, IMDb, SeriesGraph or
+JustWatch. For personal use.
+
+---
+
+<p align="center">If Stremio+ makes your movie nights better, a ⭐ helps other people find it.</p>
