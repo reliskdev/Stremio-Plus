@@ -6,7 +6,8 @@ const path = require('path');
 const OUT = path.join(__dirname, 'shots');
 require('fs').mkdirSync(OUT, { recursive: true });
 const UI = 'http://127.0.0.1:7011/';
-const MANIFEST = 'http://127.0.0.1:7010/manifest.json';
+const MANIFEST = 'http://127.0.0.1:7010/manifest.json'; // the old RT addon (RT is built into Stremio+ now)
+const CINEMETA = 'https://v3-cinemeta.strem.io/manifest.json';
 const step = process.argv[2] || 'all';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -35,11 +36,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   if (step === 'all' || step === 'install') {
     // Skip intro / login if shown
-    await page.goto(UI + '#/addons?addon=' + encodeURIComponent(MANIFEST), { waitUntil: 'networkidle2' });
-    await sleep(3000);
-    await shot('01-install-modal');
-    console.log('clicked install:', await clickText('Install'));
-    await sleep(2500);
+    // RT is built into Stremio+: nothing to install (the Board removes an old RT addon from the account)
+    console.log('install: nothing to do, RT is built in');
   }
 
   if (step === 'all' || step === 'board') {
@@ -51,7 +49,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
 
   if (step === 'all' || step === 'discover') {
-    await page.goto(UI + '#/discover/' + encodeURIComponent(MANIFEST) + '/movie/rt-movies-certified', { waitUntil: 'networkidle2' });
+    await page.goto(UI + '#/discover/' + encodeURIComponent(CINEMETA) + '/movie/top', { waitUntil: 'networkidle2' });
     await sleep(7000);
     await shot('04-discover');
     // scroll the poster grid a little to check the fade under the filter row
@@ -101,7 +99,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       await shot('12-hover-preview');
     }
     await page.mouse.move(5, 5);
-    await page.goto(UI + '#/discover/' + encodeURIComponent(MANIFEST) + '/movie/rt-movies-certified', { waitUntil: 'networkidle2' });
+    await page.goto(UI + '#/discover/' + encodeURIComponent(CINEMETA) + '/movie/top', { waitUntil: 'networkidle2' });
     await sleep(6000);
     const items = await page.$$('[class*="meta-item-container"]');
     if (items[3]) { await items[3].hover(); await sleep(900); }
@@ -112,7 +110,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   }
 
   if (step === 'interact') {
-    await page.goto(UI + '#/discover/' + encodeURIComponent(MANIFEST) + '/movie/rt-movies-certified', { waitUntil: 'networkidle2' });
+    await page.goto(UI + '#/discover/' + encodeURIComponent(CINEMETA) + '/movie/top', { waitUntil: 'networkidle2' });
     await sleep(6000);
     const clicked = await page.evaluate(() => {
       const b = document.querySelector('button[aria-label="Play trailer"]');
@@ -530,6 +528,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     for (const t of ['S1 E1', 'S1 E2', 'S1 E3']) await cells(t);
     await sleep(1500);
     console.log('after untick:', await page.evaluate(() => document.querySelector('[data-episode-ratings] [class*=progress]')?.innerText));
+  }
+
+  if (step === 'rt-native') {
+    // RT is built in: the old addon leaves the account, the Spotlight and RT rows come from the Stremio+ server
+    const addons = () => page.evaluate(() => { const k = Object.keys(localStorage).find((x) => /profile$/.test(x)); return JSON.parse(localStorage.getItem(k)).addons.map((a) => a.manifest.name).join(', '); });
+    await page.goto(UI + '#/', { waitUntil: 'networkidle2' });
+    await sleep(9000);
+    console.log('addons:', await addons());
+    console.log('spotlight:', await page.evaluate(() => [...document.querySelectorAll('[class*=spotlight] [class*=pager] [aria-label]')].map((e) => e.getAttribute('aria-label')).filter((l) => !/Previous|Next|slideshow|Spotlight/.test(l)).slice(0, 4).join(' | ')));
+    console.log('rows:', await page.evaluate(() => [...document.querySelectorAll('[class*=board-content] h2, [class*=board-content] [class*=header-container] [class*=title]')].map((e) => e.textContent.trim()).filter(Boolean).join(' | ')));
+    await shot('62a-board-native');
+    await page.evaluate(() => { const r = [...document.querySelectorAll('[class*=board-content] [class*=title]')].find((e) => /Certified Fresh movies/.test(e.textContent)); r && r.scrollIntoView({ block: 'center' }); });
+    await sleep(2500);
+    await shot('62b-rt-rows');
   }
 
   if (step === 'chrome') {

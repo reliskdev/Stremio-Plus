@@ -74,7 +74,8 @@ irm https://raw.githubusercontent.com/reliskdev/Stremio-Plus/main/install.ps1 | 
 ```
 
 Then open Stremio as usual (on Windows and Linux: the **Stremio+** shortcut). The first time, log in to your Stremio
-account once and add the Rotten Tomatoes addon from http://127.0.0.1:7010/configure.
+account once: Stremio+ keeps its own login. There's nothing else to set up or install, and nothing is added to your
+account, so Stremio on your other devices stays exactly as it was.
 
 | | macOS | Windows | Linux |
 |---|---|---|---|
@@ -96,9 +97,10 @@ stremio-plus uninstall  # remove everything Stremio+ installed
 ## How it works
 
 Stremio's desktop app shows its interface from a web page. Stremio+ runs a small local server that serves a modified
-copy of [stremio-web](https://github.com/Stremio/stremio-web) next to a Rotten Tomatoes addon. On macOS it patches
+copy of [stremio-web](https://github.com/Stremio/stremio-web) along with the Rotten Tomatoes, JustWatch and
+SeriesGraph data the mods show. On macOS it patches
 Stremio so every launch (Dock, Spotlight, links) opens that copy, keeping backups so `restore` returns the original app.
-On Windows and Linux the shortcut starts Stremio pointed at it. The addon also works in stock Stremio on any device.
+On Windows and Linux the shortcut starts Stremio pointed at it.
 
 ## Samsung TV
 
@@ -118,7 +120,7 @@ small edits to upstream files tagged `[rt-mod]` / `[mods]`, so updating to a new
 
 ## Caveats
 
-Rotten Tomatoes has no public API: the addon reads the data behind rottentomatoes.com and can break if the site
+Rotten Tomatoes has no public API: Stremio+ reads the data behind rottentomatoes.com and can break if the site
 changes. Stremio+ is an unofficial fan project, not affiliated with Stremio, Rotten Tomatoes, IMDb, SeriesGraph or
 JustWatch. For personal use.
 

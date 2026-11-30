@@ -72,7 +72,6 @@ if [[ "$OS" == darwin ]]; then
 else
   echo "Open it with Stremio+ in your app menu, or run: stremio-plus"
 fi
-echo "First run: log in to your Stremio account once, then add the Rotten Tomatoes addon from"
-echo "  http://127.0.0.1:7010/configure"
+echo "First run: log in to your Stremio account once (Stremio+ keeps its own login)."
 echo "Always open Stremio with the mods: stremio-plus enable   ·   Uninstall: stremio-plus uninstall"
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "(add ~/.local/bin to your PATH to use the stremio-plus command)";; esac

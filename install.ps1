@@ -67,8 +67,7 @@
         Write-Host ''
         Write-Host "Stremio+ $version is installed in $Dir" -ForegroundColor Green
         Write-Host 'Open it with the Stremio+ shortcut on your desktop or in the Start menu.'
-        Write-Host 'First run: log in to your Stremio account once, then add the Rotten Tomatoes addon from'
-        Write-Host '  http://127.0.0.1:7010/configure'
+        Write-Host 'First run: log in to your Stremio account once (Stremio+ keeps its own login).'
         Write-Host 'Always open Stremio with the mods: stremio-plus enable   -   Uninstall: stremio-plus uninstall'
     } finally {
         Remove-Item $Tmp -Recurse -Force -ErrorAction SilentlyContinue

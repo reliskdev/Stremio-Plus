@@ -108,8 +108,7 @@ const STILLS = {
         if (b) { await page.mouse.move(b.x, b.y); await sleep(3500); }
     },
     discover: async (page) => {
-        const M = 'http://127.0.0.1:7010/manifest.json';
-        await page.goto(UI + '#/discover/' + encodeURIComponent(M) + '/movie/rt-movies-certified', { waitUntil: 'networkidle2' });
+        await page.goto(UI + '#/discover/' + encodeURIComponent('https://v3-cinemeta.strem.io/manifest.json') + '/movie/top', { waitUntil: 'networkidle2' });
         await sleep(8000);
     },
     home: async (page) => {
