@@ -124,6 +124,12 @@ Rotten Tomatoes has no public API: Stremio+ reads the data behind rottentomatoes
 changes. Stremio+ is an unofficial fan project, not affiliated with Stremio, Rotten Tomatoes, IMDb, SeriesGraph or
 JustWatch. For personal use.
 
+## License
+
+Stremio+'s own code (this repository) is [MIT](LICENSE). Release downloads also contain a build of a modified
+[stremio-web](https://github.com/Stremio/stremio-web), which stays under its original GPL-2.0 license. The bundled
+Anime4K shaders are MIT.
+
 ---
 
 <p align="center">If Stremio+ makes your movie nights better, a ⭐ helps other people find it.</p>
