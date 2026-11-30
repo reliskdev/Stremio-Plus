@@ -502,6 +502,9 @@ app.get('/api/home/browse', async (req, res) => {
 // ---------- Mac-only: subtitle sync, seek previews, skip intro (ffmpeg) and the UI host ----------
 // The Samsung TV service runs this file too, with STREMIO_PLUS_LITE=1: none of that exists on a TV.
 const mac = LITE ? null : require('./mac-routes')(app);
+// TV only: its AVPlay can't open https, so streams go through this service over http. The TV service
+// listens on 127.0.0.1 only; the Mac server doesn't mount it (it listens on every interface).
+if (LITE) require('./lib/stream-relay')(app);
 
 // ---------- Health of outside sources ----------
 const health = require('./lib/health');

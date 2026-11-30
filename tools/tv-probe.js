@@ -9,7 +9,7 @@ const what = process.argv[2] || 'all';
 const json = (url) => new Promise((res, rej) => http.get(url, (r) => { let s = ''; r.on('data', (d) => s += d); r.on('end', () => res(JSON.parse(s))); }).on('error', rej));
 
 (async () => {
-    const [page] = (await json('http://localhost:9222/json')).filter((p) => p.type === 'page');
+    const pages = (await json('http://localhost:9222/json')).filter((p) => p.type === 'page'); const page = pages.find((p) => process.env.PAGE && p.url.includes(process.env.PAGE)) || pages[0]; console.log('page', page.url);
     const ws = new WebSocket(page.webSocketDebuggerUrl);
     await new Promise((r) => ws.onopen = r);
     let id = 0;
@@ -251,6 +251,29 @@ const json = (url) => new Promise((res, rej) => http.get(url, (r) => { let s = '
             else if (e.method === 'Runtime.exceptionThrown') console.log(`  [exception] ${(e.params.exceptionDetails.exception && e.params.exceptionDetails.exception.description || e.params.exceptionDetails.text || '').slice(0, 300)}`);
             else console.log(`  [log ${e.params.entry.level}] ${String(e.params.entry.text).slice(0, 200)} ${e.params.entry.url || ''}`);
         });
+    }
+
+    if (what === 'screen' || what === 'click' || what === 'type') {
+        // screen: screenshot + visible clickable texts. click <text>: click the element whose text matches. type <text>: type into the focused field
+        if (what === 'click') {
+            const target = process.argv.slice(3).join(' ');
+            const r = await evalJs(`(function(){ var want = ${JSON.stringify(target)}.toLowerCase(); var els = Array.prototype.slice.call(document.querySelectorAll('a, button, [role=button], [tabindex], input, label, div, span')); var hit = els.filter(function (e) { var t = (e.textContent || e.value || e.placeholder || '').trim().toLowerCase(); return t === want || (t.indexOf(want) >= 0 && t.length < want.length + 20); }).sort(function (a, b) { return a.textContent.length - b.textContent.length; })[0]; if (!hit) return 'no element with text ' + want; var c = hit.closest('a, button, [role=button], [tabindex], input, label') || hit; c.focus && c.focus(); c.click(); return 'clicked <' + c.tagName.toLowerCase() + '> ' + (c.textContent || c.value || '').trim().slice(0, 60); })()`);
+            console.log(r);
+            await sleep(1200);
+        }
+        if (what === 'type') {
+            const text = process.argv.slice(3).join(' ');
+            await send('Input.insertText', { text });
+            console.log('typed', text.length, 'chars into', await evalJs('document.activeElement && (document.activeElement.tagName + " " + (document.activeElement.type || "") + " " + (document.activeElement.placeholder || ""))'));
+            await sleep(400);
+        }
+        const shot = await send('Page.captureScreenshot', { format: 'jpeg', quality: 60 });
+        const fs = require('fs');
+        const out = process.env.OUT || require('path').join(require('os').tmpdir(), 'tv-screen.jpg');
+        fs.writeFileSync(out, Buffer.from(shot.result.data, 'base64'));
+        console.log('screenshot', out, 'hash', await evalJs('location.hash'));
+        const texts = await evalJs(`JSON.stringify(Array.prototype.slice.call(document.querySelectorAll('a, button, [role=button], [tabindex], input')).filter(function (e) { var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight; }).map(function (e) { return (e.tagName.toLowerCase() + (e.type ? ':' + e.type : '') + ' "' + (e.textContent || e.value || e.placeholder || e.title || e.getAttribute('aria-label') || '').trim().replace(/\\s+/g, ' ').slice(0, 50) + '"' + (document.activeElement === e ? ' [focused]' : '')); }).slice(0, 40))`);
+        console.log('clickable:', JSON.parse(texts).join(' | '));
     }
 
     ws.close();

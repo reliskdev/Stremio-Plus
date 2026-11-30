@@ -78,6 +78,19 @@ var dataDir = function() {
     return path.join(os.tmpdir(), 'stremio-plus');
 };
 
+// Current root certificates: the TV's Node 4.4.3 store is from 2016, so Let's Encrypt and current Google
+// chains fail. Bundled at build time (webpack DefinePlugin); replaces the defaults for every https request the service
+// makes (node-fetch and the stream relay use https.globalAgent's options).
+(function() {
+    try {
+        if (typeof __STREMIO_PLUS_CA__ !== 'undefined' && __STREMIO_PLUS_CA__.length) {
+            require('https').globalAgent.options.ca = __STREMIO_PLUS_CA__;
+        }
+    } catch (e) {
+        console.error('[stremio+ service] root certificates not installed', e);
+    }
+})();
+
 var started = null;
 function start() {
     if (started) return started;

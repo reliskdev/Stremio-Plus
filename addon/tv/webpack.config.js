@@ -36,6 +36,10 @@ module.exports = (env = {}) => ({
     },
     plugins: [
         new webpack.IgnorePlugin({ resourceRegExp: /^\.\/mac-routes$/ }),
+        // The TV's Node 4.4.3 ships a 2016 root store (no ISRG / Let's Encrypt, no current Google roots): https to the
+        // debrid CDNs fails with "unable to get local issuer certificate". Bundle the build machine's Mozilla roots
+        // service.js installs them on https.globalAgent.
+        new webpack.DefinePlugin({ __STREMIO_PLUS_CA__: JSON.stringify(require('tls').rootCertificates) }),
     ],
     performance: { hints: false },
 });
