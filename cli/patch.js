@@ -1,5 +1,6 @@
 // Spicetify-style patch: make stock Stremio itself load the Stremio+ UI, so every way of opening it (Dock, Spotlight,
-// Start menu, stremio:// links) goes straight to the mods: no close-and-reopen.
+// Start menu, stremio:// links) goes straight to the mods: no close-and-reopen. (Windows: see the Windows section;
+// there the patch only lets the streaming server talk to the Stremio+ UI.)
 //
 // macOS: Stremio's window loads https://web.stremio.com/ through its bundled streaming server
 // (localhost:11470/proxy/…, Contents/MacOS/server.js). The patch teaches that proxy to serve the Stremio+ UI from
@@ -278,10 +279,71 @@ const macRestore = () => {
     return v.ok ? 'restored the original Stremio (Apple signature verifies)' : `restored, but the signature check failed: ${v.err}`;
 };
 
+// ---------- Windows ----------
+// Stremio 5's shell loads web.stremio.com straight into WebView2 (no proxy hop), so the Stremio+ UI still comes from
+// the launcher's --webui-url (http://127.0.0.1:7011). The streaming server (server.js next to the shell) only sends
+// CORS headers to Stremio's own origins, so that page could never reach it: "Streaming server is not available" and
+// every stream unsupported. The patch adds exactly the Stremio+ UI origin to that allowlist, nothing else. server.js
+// is a plain, user-writable file on Windows (no signature), and restore is the exact inverse of the edit.
+
+const WIN_ANCHOR = 'req.headers.origin.match("(127.0.0.1|localhost):11470$")';
+const UI_ORIGIN = new URL(P.UI_URL).origin;
+const WIN_INSERT = ` || ${BEGIN}${JSON.stringify(UI_ORIGIN)} === req.headers.origin${END}`;
+
+const win = () => require('./platform/win32');
+
+let winCache = { key: '', value: '' };
+const winStatus = () => {
+    const file = win().serverJs();
+    if (!file) return 'missing';
+    const st = fs.statSync(file);
+    const key = `${file}:${st.mtimeMs}:${st.size}`;
+    if (winCache.key === key) return winCache.value;
+    const src = fs.readFileSync(file, 'utf8');
+    const value = src.includes(BEGIN) ? 'patched' : src.includes(WIN_ANCHOR) ? 'stock' : 'unsupported';
+    winCache = { key, value };
+    return value;
+};
+
+const winPatch = async () => {
+    const status = winStatus();
+    if (status === 'patched') return 'already patched';
+    if (status === 'missing') throw new Error('Stremio\'s streaming server (server.js) wasn\'t found next to stremio-shell-ng.exe');
+    if (status === 'unsupported') throw new Error(`this Stremio version (${win().version()}) isn't supported by the patch yet`);
+    const file = win().serverJs();
+    const src = fs.readFileSync(file, 'utf8');
+    if (src.split(WIN_ANCHOR).length !== 2) throw new Error('Stremio\'s server.js has an unexpected layout; not patching');
+    const dir = path.join(P.DATA, 'stremio-backup', `windows-${win().version()}`);
+    if (!fs.existsSync(path.join(dir, 'server.js'))) {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.copyFileSync(file, path.join(dir, 'server.js'));
+    }
+    const patched = src.replace(WIN_ANCHOR, WIN_ANCHOR + WIN_INSERT);
+    const tmp = path.join(path.dirname(file), 'server.stremio-plus-tmp.js'); // node --check wants a .js extension
+    fs.writeFileSync(tmp, patched);
+    // A broken server.js means Stremio starts without its streaming server: make sure it still parses first.
+    const check = run(process.execPath, ['--check', tmp]);
+    if (!check.ok) {
+        fs.rmSync(tmp, { force: true });
+        throw new Error(`patched server.js doesn't parse: ${check.err.split('\n').slice(0, 4).join(' ')}`);
+    }
+    fs.renameSync(tmp, file);
+    return `patched Stremio ${win().version()}: its streaming server now accepts the Stremio+ UI`;
+};
+
+const winRestore = () => {
+    const file = win().serverJs();
+    if (winStatus() !== 'patched') return 'Stremio is not patched';
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split(WIN_INSERT).join(''));
+    return winStatus() === 'stock' ? 'restored Stremio\'s original streaming server' : 'restore incomplete: reinstall Stremio';
+};
+
 // ---------- dispatch ----------
 
 const impl = {
-    darwin: { status: macStatus, patch: macPatch, restore: macRestore },
+    // opensMods: a patched Stremio shows the Stremio+ UI on any launch, so the launcher needs no --webui-url.
+    darwin: { status: macStatus, patch: macPatch, restore: macRestore, opensMods: true },
+    win32: { status: winStatus, patch: winPatch, restore: winRestore, opensMods: false },
 };
 
 const forPlatform = () => impl[process.platform] || null;
@@ -290,6 +352,8 @@ module.exports = {
     // Patched Stremio loads the window chrome itself; the launcher must not inject a second copy.
     chromeBundled: () => process.platform === 'darwin' && macStatus() === 'patched' && hasChromeLoad() && fs.existsSync(MAC.chromeLib),
     supported: () => !!forPlatform(),
+    // Patched and showing the mods by itself (macOS). The Windows patch only fixes the streaming server.
+    opensMods: () => !!forPlatform() && forPlatform().opensMods && forPlatform().status() === 'patched',
     status: () => (forPlatform() ? forPlatform().status() : 'unsupported'),
     patch: () => {
         if (!forPlatform()) throw new Error(`patching isn't available on ${process.platform} yet`);

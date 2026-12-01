@@ -22,7 +22,9 @@ const HELP = `Stremio+ ${P.version()} (${platform.name})
   stremio-plus enable      login agent: server always on, Stremio always opens with the mods
   stremio-plus disable     remove the login agent
   stremio-plus start|stop|restart   control the server (addon :7010 + UI :7011)
-  stremio-plus patch       make Stremio itself open with the mods (any launch: Dock, Spotlight, links)
+  stremio-plus patch       ${process.platform === 'win32'
+        ? 'let Stremio\'s streaming server talk to the Stremio+ UI (fixes "Streaming server is not available")'
+        : 'make Stremio itself open with the mods (any launch: Dock, Spotlight, links)'}
   stremio-plus restore     undo the patch: put the original Stremio files back
   stremio-plus status      patch state, server, and a live check of RT / JustWatch / SeriesGraph / Cinemeta / ffmpeg
   stremio-plus logs        follow the server log
@@ -102,7 +104,9 @@ const npmInstall = () => new Promise((resolve, reject) => {
 // ---------- Stremio ----------
 
 const isModded = (p) => p.args.includes('--webui-url');
-const patched = () => patcher.status() === 'patched';
+// Patched in a way that makes Stremio show the mods by itself (macOS). Windows' patch only fixes the streaming server,
+// so there Stremio still has to be launched with --webui-url.
+const patched = () => patcher.opensMods();
 
 // Patched Stremio loads the mods by itself (see cli/patch.js); otherwise it is launched with --webui-url.
 const launch = async () => {
@@ -141,12 +145,16 @@ const patch = async () => {
     console.log(result);
     writeConfig({ patch: true });
     // launch() would only focus a patched window (it looks "already modded"), so quit and reopen here. Nothing to
-    // reload when the patch and bundled chrome were already current.
+    // reload when the patch and bundled chrome were already current. (Windows: the streaming server only reads
+    // server.js when Stremio starts.)
     if (running.length && result !== 'already patched') {
         console.log('restarting Stremio to load the patch…');
         await start({ quiet: true });
+        const modded = running.some(isModded);
         await platform.quit(running.map((p) => p.pid));
-        platform.openPatched();
+        if (patched()) platform.openPatched();
+        else if (modded) platform.openModded();
+        else platform.openStock();
     }
 };
 
@@ -269,7 +277,8 @@ const setup = async () => {
             try {
                 console.log(await patcher.patch());
                 writeConfig({ patch: true });
-                agent = true; // a patched Stremio needs the server up whenever it opens (it falls back to stock otherwise)
+                // a Stremio that opens the mods itself needs the server up whenever it opens (else it falls back to stock)
+                if (patched()) agent = true;
             } catch (e) {
                 console.warn(`couldn't patch Stremio (${e.message}); the Stremio+ launcher still opens it with the mods`);
             }

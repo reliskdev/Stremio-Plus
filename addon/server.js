@@ -528,6 +528,24 @@ const mac = LITE ? null : require('./mac-routes')(app);
 // listens on 127.0.0.1 only; the Mac server doesn't mount it (it listens on every interface).
 if (LITE) require('./lib/stream-relay')(app);
 
+// ---------- Windows: the UI's own title bar (lib/win-chrome.js) ----------
+// POST /api/win/:cmd (chrome-on | chrome-off | minimize | maximize | close | drag | resize-<n|s|e|w|ne|nw|se|sw> | state)
+// → { ok, maximized, fullscreen }.
+// Everything here answers with `Access-Control-Allow-Origin: *` and any web page in a browser calls from 127.0.0.1,
+// so on top of the loopback check only the Stremio+ UI's own origin may drive the window.
+if (!LITE && process.platform === 'win32') {
+  const winChrome = require('./lib/win-chrome');
+  const UI_ORIGINS = new Set(['http://127.0.0.1:7011', 'http://localhost:7011']);
+  app.post('/api/win/:cmd', async (req, res) => {
+    const ip = req.socket.remoteAddress || '';
+    const local = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+    if (!local || !UI_ORIGINS.has(req.headers.origin || '')) return res.status(403).json({ ok: false, error: 'forbidden' });
+    if (!winChrome.valid(req.params.cmd)) return res.status(404).json({ ok: false, error: 'unknown command' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await winChrome.run(req.params.cmd));
+  });
+}
+
 // ---------- Health of outside sources ----------
 const health = require('./lib/health');
 // GET /api/health[?force=1] → { at, ok, checks: [{ id, name, ok, detail, ms }] }

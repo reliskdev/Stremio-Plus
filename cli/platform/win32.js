@@ -49,6 +49,19 @@ const exe = () => {
     return cachedExe;
 };
 
+// Stremio 5 ships its streaming server as server.js next to the shell (run by stremio-runtime.exe).
+const serverJs = () => {
+    const file = exe() && path.join(path.dirname(exe()), 'server.js');
+    return file && fs.existsSync(file) ? file : null;
+};
+
+const version = () => {
+    const file = exe();
+    if (!file) return 'unknown';
+    const r = ps('(Get-Item -LiteralPath $env:SP_EXE).VersionInfo.ProductVersion', { SP_EXE: file });
+    return (r.ok && r.out.trim()) || 'unknown';
+};
+
 const check = () => exe() ? null
     : 'Stremio isn\'t installed (or wasn\'t found). Get it from https://www.stremio.com/downloads, or set STREMIO_PATH to stremio-shell-ng.exe';
 
@@ -75,16 +88,24 @@ const procs = () => {
     return list;
 };
 
-const launch = (args) => {
-    const child = spawn(exe(), args, { detached: true, stdio: 'ignore' });
+const launch = (args, env = process.env) => {
+    const child = spawn(exe(), args, { detached: true, stdio: 'ignore', env });
     child.on('error', () => {});
     child.unref();
     return true;
 };
 
-const openModded = () => launch([`--webui-url=${P.UI_URL}`]);
+// WebView2 reads extra Chromium switches from this variable when its browser process starts. Overlay scrollbars float
+// over the content like macOS's, so the UI (laid out on macOS) isn't squeezed or clipped by 10px classic scrollbars.
+const MODDED_SWITCHES = '--enable-features=OverlayScrollbar';
+const moddedEnv = () => {
+    const extra = process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
+    return { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: extra ? `${extra} ${MODDED_SWITCHES}` : MODDED_SWITCHES };
+};
+
+const openModded = () => launch([`--webui-url=${P.UI_URL}`], moddedEnv());
 const openStock = () => launch([]);
-const focus = () => launch([`--webui-url=${P.UI_URL}`]); // forwarded to the running window, which comes to front
+const focus = () => launch([`--webui-url=${P.UI_URL}`], moddedEnv()); // forwarded to the running window, which comes to front
 
 const quit = async (pids) => {
     pids.forEach((pid) => run('taskkill', ['/PID', String(pid), '/T']));
@@ -132,6 +153,6 @@ const removeShortcut = () => {
 };
 
 module.exports = {
-    name: 'Windows', check, procs, openModded, openStock, focus, quit, buildChrome: () => {},
+    name: 'Windows', check, procs, openModded, openStock, focus, quit, buildChrome: () => {}, serverJs, version,
     enableAutostart, disableAutostart, autostartEnabled, createShortcut, removeShortcut,
 };
