@@ -58,8 +58,8 @@ thumbs up or down.
 ## Install
 
 You need the official [Stremio](https://www.stremio.com/downloads) app (Stremio 5 on Windows). Node.js 20+ is used if
-you have it; otherwise the installer downloads a private copy just for Stremio+. Running the installer again updates
-Stremio+ and keeps your caches.
+you have it; otherwise the installer downloads a private copy just for Stremio+. To update later, run
+`stremio-plus update` (or the installer again); your settings and caches are kept.
 
 **macOS / Linux** (Terminal):
 
@@ -88,6 +88,7 @@ account, so Stremio on your other devices stays exactly as it was.
 
 ```bash
 stremio-plus status     # what's installed, patched and running, plus a health check of the data sources
+stremio-plus update     # update to the latest release (--check only looks)
 stremio-plus vanilla    # back to stock Stremio (until the next launch)
 stremio-plus restore    # macOS: undo the patch, Apple's signature comes back
 stremio-plus logs       # follow the server log

@@ -31,6 +31,7 @@ const HELP = `Stremio+ ${P.version()} (${platform.name})
   stremio-plus shortcut    (re)create the Stremio+ launcher (app / Start menu / desktop entry)
   stremio-plus setup       install dependencies and the launcher (run by the installer)
   stremio-plus uninstall   remove the launcher and agent${P.isDevCheckout() ? '' : ', then this copy of Stremio+'}
+  stremio-plus update      update to the latest release (--check only looks, --force reinstalls)
   stremio-plus version
 ${P.isDevCheckout() ? `
   samsung tv:
@@ -405,6 +406,7 @@ const COMMANDS = {
             console.log(`  health check failed: ${e.message}`);
         }
     },
+    update: (...a) => require('./update').update(...a),
     version: () => console.log(P.version()),
     help: () => console.log(HELP),
 };
