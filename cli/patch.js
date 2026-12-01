@@ -150,6 +150,7 @@ const ditto = (from, to) => {
 };
 
 const sign = (entitlements, files) => {
+    if (!fs.existsSync(entitlements)) throw new Error(`missing ${entitlements}; not re-signing Stremio`);
     // Files in Contents/MacOS (server.js, the splash) are signed as code of their own (signature in xattrs), then the bundle.
     for (const file of files) {
         const r = run('codesign', ['--force', '--sign', '-', file]);
@@ -185,6 +186,41 @@ const macBackup = () => {
     return dir;
 };
 
+// Which Stremio+ folder patched this Stremio. server.js has that copy's vanilla-flag path baked in
+// (<root>/addon/data/.vanilla); the bundled chrome's .root file names it too. Another copy (a second install, or this
+// folder before it was deleted and reinstalled) may have patched it, and the backup lives in that copy's addon/data.
+const patchOwners = () => {
+    const roots = [];
+    try {
+        const head = fs.readFileSync(MAC.server, 'utf8').slice(0, 4000);
+        const m = head.match(/existsSync\(("(?:[^"\\]|\\.)*")\)/);
+        if (m) roots.push(path.resolve(JSON.parse(m[1]), '..', '..', '..'));
+    } catch {}
+    try { roots.push(path.resolve(fs.readFileSync(MAC.chromeRoot, 'utf8').trim())); } catch {}
+    return roots.filter((r, i) => r && roots.indexOf(r) === i);
+};
+
+// This copy's backup of the installed Stremio version, copied over from the copy that patched it if this copy has
+// none. null when no backup exists anywhere (the patching copy is gone).
+const findBackup = () => {
+    const dir = macBackupDir();
+    if (fs.existsSync(path.join(dir, 'complete'))) return dir;
+    for (const root of patchOwners()) {
+        const other = path.join(root, 'addon', 'data', 'stremio-backup', path.basename(dir));
+        if (root === P.ROOT || !fs.existsSync(path.join(other, 'complete'))) continue;
+        fs.rmSync(dir, { recursive: true, force: true });
+        fs.mkdirSync(path.dirname(dir), { recursive: true });
+        ditto(other, dir);
+        return dir;
+    }
+    return null;
+};
+
+const orphaned = () => new Error(`Stremio ${macVersion()} was patched by a Stremio+ copy whose backup of the original `
+    + `app is gone (${patchOwners().join(', ') || 'unknown folder'}), so it can't be re-patched or restored safely. `
+    + 'Stremio is left as it is (it still opens with the mods while Stremio+ runs). To fix it: reinstall Stremio from '
+    + 'https://www.stremio.com/downloads, then run: stremio-plus patch');
+
 // Render the Stremio+ splash once per Stremio version (cached in addon/data/splash/<version>/). Optional: a failure
 // (no sharp yet, ffmpeg missing) leaves Stremio's own splash.
 const prepareSplash = async (backup) => {
@@ -207,13 +243,24 @@ const prepareSplash = async (backup) => {
 const macPatch = async () => {
     const status = macStatus();
     if (status === 'patched') {
+        const owners = patchOwners();
+        const mine = owners.length > 0 && owners.every((r) => r === P.ROOT);
+        if (mine && readConfig().chrome === false) return 'already patched';
+        // Anything below rewrites files in the bundle and re-signs it, which needs the backup's entitlements: without a
+        // backup, change nothing (a half-done re-sign leaves Stremio with a broken signature).
+        const backup = findBackup();
+        if (!backup) {
+            if (mine && chromeCurrent()) return 'already patched';
+            throw orphaned();
+        }
+        // Patched by another copy (its paths are baked in), or before the bundled window chrome existed: undo it from
+        // the backup and patch again for this copy.
+        if (!mine || !hasChromeLoad()) { macRestore(); return macPatch(); }
         if (readConfig().chrome === false) return 'already patched';
-        // Patched before the bundled window chrome existed: redo the whole patch from the backup.
-        if (!hasChromeLoad()) { macRestore(); return macPatch(); }
         require('./platform/darwin').buildChrome();
         if (chromeCurrent()) return 'already patched';
         const files = installChrome();
-        sign(path.join(macBackupDir(), 'entitlements.plist'), files);
+        sign(path.join(backup, 'entitlements.plist'), files);
         return 'updated the window chrome in Stremio';
     }
     if (status === 'missing') throw new Error(`Stremio isn't installed in ${MAC_APP}`);
@@ -259,9 +306,9 @@ const macPatch = async () => {
 };
 
 const macRestore = () => {
-    const dir = macBackupDir();
-    if (!fs.existsSync(path.join(dir, 'complete'))) {
-        if (macStatus() === 'patched') throw new Error(`no backup for Stremio ${macVersion()}; reinstall Stremio to undo the patch`);
+    const dir = macStatus() === 'patched' ? findBackup() : macBackupDir();
+    if (!dir || !fs.existsSync(path.join(dir, 'complete'))) {
+        if (macStatus() === 'patched') throw new Error(`no backup of the original Stremio ${macVersion()} (it was patched by a Stremio+ copy that's gone); reinstall Stremio from https://www.stremio.com/downloads to undo the patch`);
         return 'Stremio is not patched';
     }
     fs.rmSync(MAC.server, { force: true }); // replace the file, not just its bytes, so its xattr signature comes back too
